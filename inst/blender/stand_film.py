@@ -482,6 +482,9 @@ class Scene:
         r.resolution_x, r.resolution_y = self.width(), self.height()
         r.resolution_percentage = 100
         r.fps = self.args.fps
+        # The frame handler rebuilds meshes; rendering from Blender's window
+        # must not let the interface read them meanwhile.
+        r.use_lock_interface = True
         if self.args.engine == "cycles":
             import addon_utils
             addon_utils.enable("cycles", default_set=True)
