@@ -17,4 +17,7 @@ check:
 demo: install
 	${RSCRIPT} inst/examples/make_demo.R
 
-.PHONY: all document install test check demo
+film: install
+	${RSCRIPT} inst/examples/make_film.R
+
+.PHONY: all document install test check demo film
