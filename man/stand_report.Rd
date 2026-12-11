@@ -22,7 +22,8 @@ records soil water (\code{env$soil_moist}), as every TF24 model's does.}
 \item{ages}{Patch ages (years) to draw; each is drawn at the nearest
 collected time. The default spans the run on a roughly doubling scale.}
 
-\item{title}{The report's title.}
+\item{title}{The report's title, printed as given (it is not read as
+Markdown).}
 
 \item{viewer}{Embed the 3D viewer of the stand (\code{\link[=realise_stand]{realise_stand()}} and
 \code{\link[=write_viewer]{write_viewer()}} with their defaults). It needs a run carried in birth

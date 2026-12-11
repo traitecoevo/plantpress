@@ -17,6 +17,8 @@ NULL
 #'   table, which does not record it. A run labels its own, and `model` is
 #'   then ignored. With neither the axis reads "Height (m)", as in every model
 #'   sized by height.
+#' @param by_species Draw each species in a panel of its own, on shared axes.
+#'   Many species on one panel are hard to tell apart.
 #' @return A ggplot.
 #' @export
 #' @examples
@@ -25,7 +27,8 @@ NULL
 #' plot_size_distribution(res)
 #' plot_size_distribution(plant::tidy(res)$species)
 #' }
-plot_size_distribution <- function(data_species, model = NULL) {
+plot_size_distribution <- function(data_species, model = NULL,
+                                   by_species = FALSE) {
   if (!is.data.frame(data_species)) {
     run <- tidied_run(data_species)
     data_species <- run$species
@@ -34,7 +37,7 @@ plot_size_distribution <- function(data_species, model = NULL) {
   d <- data_species[!is.na(data_species$density), ]
   d$relative_log_density <- relative_log_density(d$log_density)
   d$species <- as.character(d$species)
-  ggplot2::ggplot(d, ggplot2::aes(
+  plot <- ggplot2::ggplot(d, ggplot2::aes(
       x = .data$time, y = .data$height, colour = .data$species,
       group = interaction(.data$node, .data$species),
       alpha = .data$relative_log_density)) +
@@ -43,6 +46,16 @@ plot_size_distribution <- function(data_species, model = NULL) {
     ggplot2::labs(x = "Time (years)", y = size_label(model), colour = "Species",
                   alpha = "Relative log density") +
     ggplot2::theme_classic()
+  if (by_species) {
+    ## The panels name the species, so the colour needs no legend.
+    plot <- plot +
+      ggplot2::facet_wrap(ggplot2::vars(.data$species),
+                          ncol = min(3, length(unique(d$species))),
+                          labeller = ggplot2::as_labeller(
+                            function(s) paste("Species", s))) +
+      ggplot2::guides(colour = "none")
+  }
+  plot
 }
 
 #' Soil water and plant water use through time
@@ -272,7 +285,8 @@ plot_light_profile <- function(x, ages = NULL) {
 #'
 #' The 2D figures as a named list, each drawn only where the run carries what
 #' it reads: the water figure for a run that records soil water, for example.
-#' The stand report is built from this list.
+#' The stand report is built from this list. With more than three species, the size
+#' distribution draws each in a panel of its own.
 #'
 #' @inheritParams plot_by_size
 #' @return A named list of ggplots and patchworks.
@@ -280,7 +294,8 @@ plot_light_profile <- function(x, ages = NULL) {
 stand_figures <- function(x, ages = NULL) {
   res <- tidied_run(x)
   figures <- list(
-    size_distribution = plot_size_distribution(res),
+    size_distribution = plot_size_distribution(
+      res, by_species = length(res$p$strategies) > 3),
     stand_totals = plot_stand_totals(res),
     by_size = plot_by_size(res, ages),
     light_profile = if (!is.null(res$env$light_availability$light_availability))

@@ -21,6 +21,18 @@ test_that("the size distribution draws from a table or a run", {
                nrow(unique(live[c("node", "species")])))
 })
 
+test_that("the size distribution can draw each species apart", {
+  skip_if_not_installed("plant")
+  p <- built(plot_size_distribution(ff16_run(), by_species = TRUE))
+  layout <- ggplot2::ggplot_build(p)$layout$layout
+  expect_identical(nrow(layout), 2L)
+  expect_identical(p$guides$guides$colour, "none")
+  ## The report's choice: one panel for a few species, one each for more.
+  four <- birth_date_run("FF16", plant::trait_matrix(c(0.06, 0.1, 0.15, 0.2), "lma"), 3)
+  expect_false(inherits(stand_figures(ff16_run())$size_distribution$facet, "FacetWrap"))
+  expect_s3_class(stand_figures(four)$size_distribution$facet, "FacetWrap")
+})
+
 test_that("the size distribution labels a model's own size", {
   skip_if_not_installed("plant")
   run <- k93_run()
