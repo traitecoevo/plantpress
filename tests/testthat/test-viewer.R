@@ -14,11 +14,17 @@ test_that("write_viewer embeds the stand in one page", {
   expect_equal(sum(data$trees$frames), nrow(stand$rows))
   expect_equal(data$colour$column, c("net_mass_production_dt", "area_leaf"))
 
-  ## The packed heights decode to the stand's, within 16-bit resolution.
-  h <- data$rows$size
-  q <- readBin(jsonlite::base64_dec(h$data), "integer", n = nrow(stand$rows),
-               size = 2, signed = FALSE, endian = "little")
-  expect_equal(h$min + q * h$scale, stand$rows$height, tolerance = 1e-4)
+  ## Every packed variable, read back from the page's own numbers, is the
+  ## stand's to within half a step of the 16-bit packing.
+  columns <- c(size = "height", crown_scale = "crown_scale",
+               stem_diameter = "stem_diameter")
+  for (v in names(columns)) {
+    p <- data$rows[[v]]
+    q <- readBin(jsonlite::base64_dec(p$data), "integer", n = nrow(stand$rows),
+                 size = 2, signed = FALSE, endian = "little")
+    expect_lte(max(abs(p$min + q * p$scale - stand$rows[[columns[v]]])),
+               p$scale * 0.5 * (1 + 1e-6))
+  }
 
   expect_error(write_viewer(stand, file, colour_by = "no_such_column"), "Not in the stand")
   write_viewer(stand, file, standalone = FALSE)
