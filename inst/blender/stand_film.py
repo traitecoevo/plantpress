@@ -504,7 +504,8 @@ class Scene:
             return [s.frame_at(self.args.still)]
         y0, y1 = self.args.years or (s.times[0], s.times[-1])
         n = max(2, int(round(self.args.seconds * self.args.fps)))
-        return list(np.linspace(s.frame_at(y0), s.frame_at(y1), n))
+        # Even in years: the run's last frame interval can be shorter.
+        return [s.frame_at(y) for y in np.linspace(y0, y1, n)]
 
     def show(self, t, turn):
         """Draw the stand at fractional model frame t, the camera `turn` of
@@ -570,19 +571,22 @@ class Scene:
 # ---- driving it ---------------------------------------------------------------
 
 def dump(stand, path):
-    """Every tree's drawn sizes at each whole model frame, as the scene draws them."""
+    """Every drawn tree at each whole and half model frame (0-based, so a
+    tree growing in or falling shows at a half frame), as the scene draws it."""
     with open(path, "w") as f:
-        cols = ["frame", "tree", "size", "stem_diameter"] + \
+        cols = ["t", "tree", "size", "stem_diameter", "grow", "fall"] + \
             (["crown_scale"] if stand.crowned else [])
         f.write(",".join(cols) + "\n")
-        for fr in range(stand.n_frames):
-            st = stand.state(float(fr))
-            keep = st["grow"] == 1
-            vals = [np.full(keep.sum(), fr + 1), st["tree"][keep] + 1,
-                    st["size"][keep], st["stem"][keep]] + \
-                ([st["crown"][keep]] if stand.crowned else [])
+        for t in np.arange(0, stand.n_frames - 0.75, 0.5):
+            st = stand.state(float(t))
+            # A tree due next frame is listed at grow 0, which draws nothing.
+            seen = st["grow"] > 0
+            n = int(seen.sum())
+            vals = [np.full(n, t), st["tree"][seen] + 1, st["size"][seen],
+                    st["stem"][seen], st["grow"][seen], st["fall"][seen]] + \
+                ([st["crown"][seen]] if stand.crowned else [])
             for row in zip(*vals):
-                f.write(f"{int(row[0])},{int(row[1])}," +
+                f.write(f"{row[0]:g},{int(row[1])}," +
                         ",".join(f"{v:.9g}" for v in row[2:]) + "\n")
 
 

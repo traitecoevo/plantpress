@@ -6,6 +6,30 @@ skip_if_no_blender <- function() {
   if (is.null(find_blender(required = FALSE))) skip("Blender is not installed")
 }
 
+## What the script should draw at whole and half frames (0-based t), from
+## stand_long(): at whole frames each tree's sizes; between two of its frames,
+## their mean; in the half frame before its first, its first sizes, half grown
+## in; in the half frame after its last, unless the run ends there, its last
+## sizes, half fallen.
+drawn_expected <- function(stand) {
+  long <- stand_long(stand)
+  long$size <- long$height
+  vars <- c("size", "stem_diameter", if (stand$meta$has_crown) "crown_scale")
+  n_frames <- length(stand$times)
+  at <- function(rows, t, grow = 1, fall = 0) {
+    data.frame(t = t, tree = rows$tree, grow = grow, fall = fall, rows[vars])
+  }
+  long <- long[order(long$tree, long$frame), ]
+  nxt <- c(long$tree[-1] == long$tree[-nrow(long)], FALSE)
+  between <- long[nxt, ]
+  between[vars] <- (long[nxt, vars] + long[which(nxt) + 1, vars]) / 2
+  first <- long[!duplicated(long$tree) & long$frame > 1, ]
+  last <- long[!duplicated(long$tree, fromLast = TRUE) & long$frame < n_frames, ]
+  rbind(at(long, long$frame - 1), at(between, between$frame - 0.5),
+        at(first, first$frame - 1.5, grow = 0.5),
+        at(last, last$frame - 0.5, fall = 0.5))
+}
+
 test_that("the bundle file holds what the viewer embeds", {
   skip_if_not_installed("plant")
   stand <- realise_stand(ff16_run(), side = 10)
@@ -30,18 +54,17 @@ test_that("Blender's script draws each tree at the sizes stand_long() gives", {
       "--stand", bundle, "--dump", dump)), stdout = FALSE, stderr = FALSE)
     expect_identical(status, 0L)
     drawn <- utils::read.csv(dump)
-    long <- stand_long(stand)
-    expect_identical(nrow(drawn), nrow(long))
-    m <- match(paste(long$frame, long$tree), paste(drawn$frame, drawn$tree))
-    expect_false(anyNA(m))
-    ## Within half a step of the 16-bit packing.
+    expected <- drawn_expected(stand)
+    key <- function(d) paste(d$t, d$tree)
+    expect_setequal(key(drawn), key(expected))
+    m <- match(key(expected), key(drawn))
+    expect_identical(drawn$grow[m], expected$grow)
+    expect_identical(drawn$fall[m], expected$fall)
+    ## Within a step of the 16-bit packing.
     step <- function(v) (max(v) - min(v)) / 65535
-    expect_lte(max(abs(drawn$size[m] - long$height)), step(long$height))
-    expect_lte(max(abs(drawn$stem_diameter[m] - long$stem_diameter)),
-               step(long$stem_diameter))
-    if (stand$meta$has_crown) {
-      expect_lte(max(abs(drawn$crown_scale[m] - long$crown_scale)),
-                 step(long$crown_scale))
+    vars <- c("size", "stem_diameter", if (stand$meta$has_crown) "crown_scale")
+    for (v in vars) {
+      expect_lte(max(abs(drawn[[v]][m] - expected[[v]])), step(expected[[v]]))
     }
   }
 })
@@ -75,4 +98,19 @@ test_that("render_film() refuses a colour the stand does not carry", {
 
 test_that("a Blender that is not there is reported", {
   expect_error(find_blender("/no/such/blender"), "No Blender at")
+})
+
+test_that("render_film() asks for a folder rather than a frame pattern", {
+  skip_if_not_installed("plant")
+  stand <- realise_stand(k93_run(), side = 20, min_size = 3)
+  expect_error(render_film(stand, file.path(tempdir(), "frame-####")),
+               "Give a folder")
+})
+
+test_that("Blender can be named by a command on the path", {
+  path <- find_blender(required = FALSE)
+  skip_if(is.null(path), "Blender is not installed")
+  withr::local_envvar(PATH = paste(dirname(path),
+                                   Sys.getenv("PATH"), sep = .Platform$path.sep))
+  expect_identical(unname(find_blender(basename(path))), unname(Sys.which(basename(path))))
 })

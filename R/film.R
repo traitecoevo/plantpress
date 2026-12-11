@@ -44,6 +44,9 @@ render_film <- function(stand, file, still = NULL, years = NULL, seconds = 20,
                         colour = "species", orbit = 60, tiles = 2,
                         label = TRUE, blender = NULL, quiet = TRUE) {
   engine <- match.arg(engine)
+  if (grepl("#", basename(file), fixed = TRUE)) {
+    stop("Give a folder for the frames, not a pattern: ", file, call. = FALSE)
+  }
   blender <- find_blender(blender)
   extra <- setdiff(colour, c("species", "light", "height"))
   bundle <- tempfile(fileext = ".json")
@@ -82,8 +85,13 @@ blender_script <- function() {
 ## Blender, from the argument, the option, the environment, the path, or the
 ## macOS app; NULL when `required` is FALSE and none is found.
 find_blender <- function(blender = NULL, required = TRUE) {
-  if (!is.null(blender) && !file.exists(blender)) {
-    stop("No Blender at ", blender, call. = FALSE)
+  if (!is.null(blender)) {
+    ## A command name on the path, or a path.
+    found <- Sys.which(blender)
+    if (!nzchar(found) && !file.exists(blender)) {
+      stop("No Blender at ", blender, call. = FALSE)
+    }
+    blender <- if (nzchar(found)) found else blender
   }
   candidates <- c(blender, getOption("plantpress.blender"),
                   Sys.getenv("BLENDER"), Sys.which("blender"),
