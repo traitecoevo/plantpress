@@ -21,16 +21,7 @@
 #' @export
 write_viewer <- function(stand, file, title = "Stand through time",
                          standalone = TRUE, colour_by = NULL) {
-  if (is.null(colour_by)) {
-    colour_by <- c(Growth = "net_mass_production_dt", `Leaf area` = "area_leaf")
-    colour_by <- colour_by[colour_by %in% names(stand$rows)]
-  }
-  missing <- setdiff(colour_by, names(stand$rows))
-  if (length(missing) > 0) {
-    stop("Not in the stand: ", paste(missing, collapse = ", "), call. = FALSE)
-  }
-  if (is.null(names(colour_by))) names(colour_by) <- colour_by
-  names(colour_by)[names(colour_by) == ""] <- colour_by[names(colour_by) == ""]
+  colour_by <- colour_columns(stand, colour_by)
   template <- system.file("viewer", "viewer.html", package = "plantpress",
                           mustWork = TRUE)
   html <- paste(readLines(template, warn = FALSE), collapse = "\n")
@@ -47,6 +38,40 @@ write_viewer <- function(stand, file, title = "Stand through time",
   }
   writeLines(html, file)
   invisible(file)
+}
+
+#' Write a stand's renderer bundle
+#'
+#' Writes the data the 3D viewer embeds as a JSON file of its own, for other
+#' renderers: [render_film()]'s Blender script reads it. It holds the frame
+#' times, the light profile, each species' crown outline, each tree's position
+#' and visible frames, and its drawn sizes at every frame as 16-bit integers
+#' spanning each variable's range (see [write_viewer()] for the size it
+#' reaches). [stand_long()] gives the same rows at full precision.
+#'
+#' @inheritParams write_viewer
+#' @param file Path of the JSON file to write.
+#' @return `file`, invisibly.
+#' @export
+write_stand_json <- function(stand, file, colour_by = NULL) {
+  writeLines(stand_json(stand, colour_columns(stand, colour_by)), file)
+  invisible(file)
+}
+
+## The state variables a renderer can colour trees by, named by their labels:
+## by default growth and leaf area, where the model has them.
+colour_columns <- function(stand, colour_by = NULL) {
+  if (is.null(colour_by)) {
+    colour_by <- c(Growth = "net_mass_production_dt", `Leaf area` = "area_leaf")
+    colour_by <- colour_by[colour_by %in% names(stand$rows)]
+  }
+  missing <- setdiff(colour_by, names(stand$rows))
+  if (length(missing) > 0) {
+    stop("Not in the stand: ", paste(missing, collapse = ", "), call. = FALSE)
+  }
+  if (is.null(names(colour_by))) names(colour_by) <- colour_by
+  names(colour_by)[names(colour_by) == ""] <- colour_by[names(colour_by) == ""]
+  colour_by
 }
 
 ## Replace every occurrence of token, taking value literally (sub() would read
@@ -96,12 +121,22 @@ stand_json <- function(stand, colour_by = character(0)) {
 }
 
 ## Values as 16-bit integers spanning their range (min + q * scale), base64.
-## Net production, for one, is negative in deep shade.
+## Net production, for one, is negative in deep shade. The JSON carries four
+## significant digits, so min is rounded down and scale up to four before
+## packing: the numbers written are then the ones packed with, and a reader
+## loses only the packing's half step.
 pack_u16 <- function(v) {
   if (length(v) == 0) return(list(min = 0, scale = 0, data = ""))
-  lo <- min(v)
-  scale <- (max(v) - lo) / 65535
+  lo <- signif_toward(min(v), floor)
+  scale <- signif_toward((max(v) - lo) / 65535, ceiling)
   q <- if (scale > 0) as.integer(round((v - lo) / scale)) else integer(length(v))
   list(min = lo, scale = scale,
        data = jsonlite::base64_enc(writeBin(q, raw(), size = 2, endian = "little")))
+}
+
+## x to `digits` significant digits, rounded by `direction` (floor or ceiling).
+signif_toward <- function(x, direction, digits = 4) {
+  if (x == 0) return(0)
+  unit <- 10^(floor(log10(abs(x))) - digits + 1)
+  signif(direction(x / unit) * unit, digits)
 }

@@ -26,6 +26,15 @@ write_viewer(stand, "stand.html", title = "Pioneer to successor")
 
 FF16, TF24 and K93 runs can all be realised and drawn. K93's size is stem diameter and it has no height or crown, so its stand is drawn as a map of stems from above. `realise_stand()` takes a `plant_run` or its tidied list.
 
+## Films in Blender
+
+```r
+render_film(stand, "stand.mp4")                # 20 s over the whole run
+render_film(stand, "year-60.png", still = 60)  # one frame
+```
+
+renders the stand in [Blender](https://www.blender.org), headless, as the viewer draws it: the same crowns, colours and light, with copies of the patch around it and the camera turning slowly about it. Blender is not installed with the package (on macOS, `brew install --cask blender`). The demo takes about 2 s a frame at 1080p. The script, `blender_script()`, reads only the bundle `write_stand_json()` writes, so it also runs without R; run without `-b`, it opens the stand in Blender's own window to look around and scrub through time.
+
 ## 2D figures
 
 Each figure takes a run (a `plant_run` or its tidied list) and returns a ggplot, restyled with `+ theme(...)`, or for the figures of several panels a patchwork, restyled throughout with `& theme(...)`:
@@ -46,7 +55,7 @@ stand_report(results, "stand-report.html", viewer = TRUE)
 
 writes one page: the run's inputs (the parameters that differ between its species or from the model's defaults, their birth rates, any numerical settings changed from plant's defaults, and the environment), then every figure `stand_figures()` draws, each with a short account of what it shows, and, with `viewer = TRUE`, the 3D stand. The page carries its own figures; only the embedded viewer fetches anything (three.js, from a CDN). It needs the [Quarto](https://quarto.org) CLI and the `quarto` package; `stand_figures()` gives the same figures without them.
 
-See [PLAN.md](PLAN.md) for what comes next: cinematic renders in Blender, metapopulation landscapes.
+See [PLAN.md](PLAN.md) for what comes next: metapopulation landscapes, and stochastic runs drawn tree by tree.
 
 ## Install
 
