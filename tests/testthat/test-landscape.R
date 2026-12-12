@@ -192,6 +192,12 @@ test_that("a landscape's bundle holds its stands' bundles and its patches", {
   expect_equal(unlist(data$patches$age), land$patches$age, tolerance = 1e-3)
   expect_equal(unlist(data$disturbances$patch), land$disturbances$patch - 1)
   expect_equal(length(data$ages$age), nrow(land$ages))
+  ## A mosaic's stands are of one run, so their species are the landscape's.
+  expect_false(data$meta$linked)
+  expect_identical(vapply(data$species, `[[`, "", "label"), land$stands[[1]]$species$label)
+  expect_equal(lapply(data$stand_species, unlist), list(0:1, 0:1))
+  expect_identical(unlist(data$patches$name), as.character(1:4))
+  expect_equal(unlist(data$patches$area), rep(0.25, 4))
 
   stand_file <- withr::local_tempfile(fileext = ".json")
   write_stand_json(land, stand_file)

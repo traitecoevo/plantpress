@@ -128,6 +128,13 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
       <h2 id="light-title">Canopy openness by height</h2>
       <svg id="lightchart" viewBox="0 0 260 150" role="img" aria-label="Fraction of full light reaching each height"></svg>
     </section>
+    <section id="patches" hidden>
+      <h2>Patches</h2>
+      <table>
+        <thead><tr><th>Patch</th><th>area</th><th>stems/ha</th><th>BA m²/ha</th><th id="ptop-head">top m</th></tr></thead>
+        <tbody id="patch-rows"></tbody>
+      </table>
+    </section>
     <section class="light" id="ages" hidden>
       <h2>Patch ages</h2>
       <svg id="agechart" viewBox="0 0 260 150" role="img" aria-label="Patches by age since disturbance, against the model's patch-age distribution"></svg>
@@ -182,16 +189,17 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 const RAW = JSON.parse(document.getElementById("stand-data").textContent);
 // A landscape is patches, each showing one of its stands at that patch's own
 // age. A stand alone is drawn as a landscape of one patch whose age is the
-// time.
+// time. A mosaic's patches are at ages drawn from the run's patch-age density;
+// a linked landscape's (meta.linked) are its own patches, all at one age.
 const isLand = RAW.kind === "landscape";
 const M = RAW.meta;
+const linked = isLand && M.linked, mosaic = isLand && !linked;
 // A model whose size is height has crowns. One sized otherwise (K93: stem
 // diameter) has no height or crown, so its stems are drawn as discs of their
 // basal area, seen from above; the model's size is then in its own units.
 const crowned = M.has_crown;
 const sizeName = M.size, sizeUnits = M.size_units;
 const side = M.side;
-const area = side * side;
 const SPECIES_COLOURS = ["#9bc53d", "#2f6e43", "#d0922f", "#4f86ae", "#8c5aa8", "#c2554b"];
 const RAMPS = {
   light: { stops: ["#1e3a2b", "#4f8c46", "#e4e86c"], lo: "deep shade", hi: "full sun", title: "Light at crown centre" },
@@ -241,7 +249,14 @@ function decodeStand(B) {
 const bundles = isLand ? RAW.stands : [RAW];
 const stands = bundles.map(decodeStand);
 const S0 = stands[0];
-const species = S0.species;
+// The landscape's species. A stand numbers its species within its own run,
+// so each maps its own into the landscape's: a linked landscape's patches can
+// hold different species.
+const species = isLand ? RAW.species : S0.species;
+stands.forEach((st, i) => {
+  st.side = bundles[i].meta.side;
+  st.spMap = isLand ? RAW.stand_species[i] : species.map((_, k) => k);
+});
 const hTop = Math.max(...stands.map(s => s.lightGrid[s.lightGrid.length - 1]));
 // Further variables offered as colours, from write_viewer(colour_by = ...). A
 // variable that crosses zero (net production in deep shade) gets a diverging
@@ -257,8 +272,12 @@ const extraByKey = Object.fromEntries(extras.map(x => [x.key, x]));
 
 // ---- patches and their ages ---------------------------------------------
 const P = isLand ? RAW.patches
-  : { stand: [0], row: [0], col: [0], shift_x: [0], shift_y: [0], turn: [0], mirror: [false], age: [0] };
+  : { name: [""], area: [1], stand: [0], row: [0], col: [0], shift_x: [0], shift_y: [0], turn: [0], mirror: [false], age: [0] };
 const nP = P.stand.length;
+// Each patch is its stand's square, centred in a cell `side` wide: a linked
+// landscape's patches are sized by their share of its area.
+const pside = P.stand.map(s => stands[s].side);
+const ground = pside.reduce((a, s) => a + s * s, 0);
 const nRows = isLand ? M.rows : 1, nCols = isLand ? M.cols : 1;
 const years = isLand ? M.years : S0.times[S0.nF - 1];
 const frameDt = S0.nF > 1 ? S0.times[1] - S0.times[0] : 1;
@@ -289,36 +308,48 @@ function frameAt(st, a) {
   return { f: lo, w: (a - tm[lo]) / (tm[lo + 1] - tm[lo]) };
 }
 // Where patch i draws a tree placed at (x, y) in its stand: shifted on the
-// torus, mirrored, turned by quarter turns, about the patch's centre. The
-// rule is plantpress's patch_positions().
+// torus of its stand's side, mirrored, turned by quarter turns, about the
+// patch's centre. The rule is plantpress's patch_positions().
 function place(i, x, y, out) {
-  let u = (x + P.shift_x[i]) % side - side / 2, v = (y + P.shift_y[i]) % side - side / 2;
+  const s = pside[i];
+  let u = (x + P.shift_x[i]) % s - s / 2, v = (y + P.shift_y[i]) % s - s / 2;
   if (P.mirror[i]) u = -u;
   for (let k = 0; k < P.turn[i]; k++) { const w = u; u = -v; v = w; }
   return out.set(cx[i] + u, 0, cz[i] + v);
 }
 
-document.getElementById("eyebrow").textContent = isLand
-  ? `plant · ${M.model} · ${nRows} × ${nCols} patches of ${side} m`
+document.getElementById("eyebrow").textContent = linked
+  ? `plant · ${M.model} · ${nP} linked patches`
+  : mosaic ? `plant · ${M.model} · ${nRows} × ${nCols} patches of ${side} m`
   : `plant · ${M.model} · ${side} × ${side} m patch`;
 document.getElementById("legend-title").textContent = crowned
   ? `Trees taller than ${M.min_size} ${sizeUnits}`
   : `Stems wider than ${M.min_size} ${sizeUnits}`;
 document.getElementById("top-head").textContent = crowned ? `top ${sizeUnits}` : `max ${sizeUnits}`;
+document.getElementById("ptop-head").textContent = crowned ? `top ${sizeUnits}` : `max ${sizeUnits}`;
 document.getElementById("light-title").textContent = crowned
   ? "Canopy openness by height" : `Light by ${sizeName}`;
 document.getElementById("col-height-label").textContent = RAMPS.height.title;
 if (!crowned) RAMPS.light.title = `Light at the stem's ${sizeName}`;
 if (isLand) {
+  document.getElementById("light").hidden = true;
+  document.getElementById("tile-label").style.display = "none";
+}
+if (mosaic) {
   document.getElementById("age-label").textContent = "years";
   document.getElementById("sub").hidden = false;
-  document.getElementById("light").hidden = true;
   document.getElementById("ages").hidden = false;
-  document.getElementById("tile-label").style.display = "none";
   document.getElementById("scrub").setAttribute("aria-label", "Years of the landscape");
   document.getElementById("note").textContent = "Tree sizes and numbers come from the model's size " +
     "distributions, and patch ages from its patch-age distribution. Positions and the patches' " +
     "layout are illustrative: the model has no space. Distant patches show only their taller trees.";
+}
+if (linked) {
+  document.getElementById("patches").hidden = false;
+  document.getElementById("note").textContent = "Tree sizes and numbers come from the model's size " +
+    "distributions in each patch, and each patch's size from its share of the landscape's area. " +
+    "Positions and the patches' layout are illustrative: the model has no space. Distant patches " +
+    "show only their taller trees.";
 }
 
 // ---- scene ------------------------------------------------------------
@@ -372,13 +403,13 @@ fitShadow(side * (isLand ? 1.6 : 0.8));
 
 // Each patch's ground, coloured by the light reaching it, and its edge.
 const grounds = P.stand.map((_, i) => {
-  const g = new THREE.Mesh(new THREE.PlaneGeometry(side, side), new THREE.MeshLambertMaterial({ color: 0x7a9a4a }));
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(pside[i], pside[i]), new THREE.MeshLambertMaterial({ color: 0x7a9a4a }));
   g.rotation.x = -Math.PI / 2;
   g.position.set(cx[i], 0, cz[i]);
   g.receiveShadow = true;
   scene.add(g);
   const edge = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(side, 0.001, side)),
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(pside[i], 0.001, pside[i])),
     new THREE.LineBasicMaterial({ color: 0x5c7a52 }));
   edge.position.copy(g.position);
   scene.add(edge);
@@ -569,6 +600,43 @@ function room(slot, c) {
   }
 }
 
+// A linked landscape's patches are named on the ground, at the middle of each
+// one's near edge, at a fixed size on screen and over the trees.
+function nameSprite(text) {
+  const c = document.createElement("canvas"), g = c.getContext("2d"), px = 48;
+  const font = `600 ${px}px "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif`;
+  g.font = font;
+  c.width = Math.ceil(g.measureText(text).width + px * 0.8);
+  c.height = Math.ceil(px * 1.5);
+  g.font = font;
+  g.fillStyle = "rgba(250, 253, 249, 0.85)";
+  g.beginPath(); g.roundRect(0, 0, c.width, c.height, px * 0.3); g.fill();
+  g.fillStyle = "#12261a"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(text, c.width / 2, c.height / 2 + px * 0.04);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, fog: false, sizeAttenuation: false }));
+  const h = 0.03;
+  sp.scale.set(h * c.width / c.height, h, 1);
+  sp.renderOrder = 10;
+  return sp;
+}
+const names = new THREE.Group();
+function drawNames() {
+  names.clear();
+  for (let i = 0; i < nP; i++) {
+    const sp = nameSprite(P.name[i]);
+    sp.position.set(cx[i], 0, cz[i] + pside[i] / 2);
+    names.add(sp);
+  }
+}
+if (linked) {
+  scene.add(names);
+  drawNames();
+  // Again once the page's font has arrived.
+  document.fonts.ready.then(() => { drawNames(); dirty = true; });
+}
+
 // Repeat patch (a stand alone): eight neighbours that share the centre's
 // instance buffers. Positions were drawn on a torus, so the copies join
 // without a seam.
@@ -623,11 +691,11 @@ const col = new THREE.Color();
 // Patch i's trees at a stand age, into the instance slots of its band; a
 // patch's trees all fall together as `felling` runs from 0 to 1. Stats count
 // the trees standing whole, whatever their band draws.
-function drawPatch(i, st, age, felling, used, stats) {
+function drawPatch(i, st, age, felling, used, stats, own) {
   const { f, w } = frameAt(st, age), f1 = Math.min(f + 1, st.nF - 1), band = bands[i];
   const T = st.T, cut = lodShare[band] * st.top[f];
   for (const j of st.visible(f)) {
-    const k = T.species[j], b = T.birth[j], d = T.death[j];
+    const k = st.spMap[T.species[j]], b = T.birth[j], d = T.death[j];
     let h, cs, sd, grow = 1, fall = 0;
     // h is the model's size: height, or (with no crown) stem diameter.
     if (f === b - 1) {                       // appears during this frame
@@ -645,8 +713,9 @@ function drawPatch(i, st, age, felling, used, stats) {
     }
     if (!(h > 0)) continue;
     if (stats && fall === 0 && grow === 1) {
-      const s = stats[k];
-      s.n++; s.ba += Math.PI * sd * sd / 4; s.top = Math.max(s.top, h);
+      for (const s of [stats[k], own]) {
+        s.n++; s.ba += Math.PI * sd * sd / 4; s.top = Math.max(s.top, h);
+      }
     }
     if (h < cut) continue;
     fall = Math.max(fall, felling);
@@ -701,12 +770,13 @@ function drawPatch(i, st, age, felling, used, stats) {
 function update(tau) {
   const used = species.map(() => [0, 0, 0]);
   const stats = species.map(() => ({ n: 0, ba: 0, top: 0 }));
+  const patches = P.stand.map(() => ({ n: 0, ba: 0, top: 0 }));
   const ages = new Float64Array(nP);
   let first = null;
   for (let i = 0; i < nP; i++) {
     const ps = patchState(i, tau), st = stands[P.stand[i]];
     ages[i] = ps.age;
-    const fw = drawPatch(i, st, ps.age, 0, used, stats);
+    const fw = drawPatch(i, st, ps.age, 0, used, stats, patches[i]);
     if (ps.felled >= 0) drawPatch(i, st, ps.felled, ps.age / frameDt, used, null);
     if (i === 0) first = { st, ...fw };
     // The ground under crowns shows the light reaching it; under a stem map
@@ -733,7 +803,7 @@ function update(tau) {
     if (src.instanceColor) m.instanceColor = src.instanceColor;
     m.count = src.count;
   }
-  return { stats, ages, ...first };
+  return { stats, patches, ages, ...first };
 }
 
 // Each patch's band, from the camera's distance to the nearest point of it.
@@ -742,8 +812,8 @@ function updateBands() {
   let changed = false;
   const c = camera.position;
   for (let i = 0; i < nP; i++) {
-    const dx = Math.max(Math.abs(c.x - cx[i]) - side / 2, 0);
-    const dz = Math.max(Math.abs(c.z - cz[i]) - side / 2, 0);
+    const dx = Math.max(Math.abs(c.x - cx[i]) - pside[i] / 2, 0);
+    const dz = Math.max(Math.abs(c.z - cz[i]) - pside[i] / 2, 0);
     const d = Math.hypot(dx, c.y, dz);
     const b = d < lodReach[0] ? 0 : d < lodReach[1] ? 1 : 2;
     if (b !== bands[i]) { bands[i] = b; changed = true; }
@@ -758,6 +828,14 @@ legend.innerHTML = species.map((sp, k) => `
     <span class="trait">${sp.label}</span></td>
     <td id="n${k}">0</td><td id="ba${k}">0</td><td id="top${k}">0</td></tr>`).join("");
 const fmt = (x, d) => x.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+// A linked landscape's patches, by name (set as text: names are the user's).
+const patchRows = document.getElementById("patch-rows");
+if (linked) P.name.forEach((name, i) => {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td></td><td>${fmt(100 * P.area[i], 0)}%</td><td id="pn${i}">0</td><td id="pba${i}">0</td><td id="ptop${i}">0</td>`;
+  tr.firstChild.textContent = name;
+  patchRows.append(tr);
+});
 
 const W = 260, H = 150, L = 30, R = 8, Tp = 8, B = 24;
 const svg = document.getElementById("lightchart");
@@ -772,12 +850,12 @@ svg.innerHTML = axes + `<path class="area" id="larea"/><path class="curve" id="l
 
 // Patch ages: how many patches stand in each age class now, against the
 // number the model's patch-age density gives the class.
-const AGE = isLand ? RAW.ages : null;
+const AGE = mosaic ? RAW.ages : null;
 const nBins = 12;
-const ageMax = isLand ? AGE.age[AGE.age.length - 1] : 1;
+const ageMax = mosaic ? AGE.age[AGE.age.length - 1] : 1;
 const binW = ageMax / nBins;
 let expected = [];
-if (isLand) {
+if (mosaic) {
   // The density's integral over each class, by the trapezium on the run's steps.
   const cum = [0];
   for (let i = 1; i < AGE.age.length; i++)
@@ -793,7 +871,7 @@ if (isLand) {
 const agesSvg = document.getElementById("agechart");
 let yMaxAges = Math.max(1, ...expected) * 1.6;
 const ax = a => L + (a / ageMax) * (W - L - R), ay = n => H - B - (n / yMaxAges) * (H - B - Tp);
-if (isLand) {
+if (mosaic) {
   let g = `<line class="axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>
     <line class="axis" x1="${L}" y1="${Tp}" x2="${L}" y2="${H - B}"/>`;
   const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(x => ageMax / x <= 6) || 1000;
@@ -807,14 +885,22 @@ if (isLand) {
   agesSvg.innerHTML = g + `<path class="bars" id="abars"/><path class="curve" d="${curve}"/>`;
 }
 
-function drawPanel({ stats, ages, st, f, w }) {
-  const ground = area * nP;
+function drawPanel({ stats, patches, ages, st, f, w }) {
   stats.forEach((s, k) => {
     document.getElementById(`n${k}`).textContent = fmt(s.n / ground * 1e4, 0);
     document.getElementById(`ba${k}`).textContent = fmt(s.ba / ground * 1e4, 1);
     document.getElementById(`top${k}`).textContent = s.top > 0 ? fmt(s.top, 1) : "–";
   });
-  if (isLand) {
+  if (linked) {
+    patches.forEach((s, i) => {
+      const a = pside[i] * pside[i];
+      document.getElementById(`pn${i}`).textContent = fmt(s.n / a * 1e4, 0);
+      document.getElementById(`pba${i}`).textContent = fmt(s.ba / a * 1e4, 1);
+      document.getElementById(`ptop${i}`).textContent = s.top > 0 ? fmt(s.top, 1) : "–";
+    });
+    return;
+  }
+  if (mosaic) {
     const counts = new Array(nBins).fill(0);
     let sum = 0;
     for (const a of ages) { counts[Math.min(Math.floor(a / binW), nBins - 1)]++; sum += a; }
@@ -861,7 +947,7 @@ function showRamp() {
 const scrub = document.getElementById("scrub"), scrubOut = document.getElementById("scrub-out");
 const ageEl = document.getElementById("age"), playBtn = document.getElementById("play");
 scrub.max = years;
-let t = isLand ? 0 : Math.min(40, years);
+let t = mosaic ? 0 : Math.min(40, years);
 let playing = false, dirty = true;
 
 function setTime(x) {

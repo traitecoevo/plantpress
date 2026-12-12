@@ -137,3 +137,25 @@ test_that("each model's run realises and draws as a landscape", {
                  c("size", if (model != "K93") "crown_scale", "stem_diameter"))
   }
 })
+
+test_that("each model's linked landscape realises and draws patch by patch", {
+  skip_if_not_installed("plant")
+  runs <- list(
+    FF16 = list(linked_run(), 1),
+    TF24 = list(linked_landscape_run("TF24", list(a = 0.07, b = 0.1), 3), 1),
+    K93 = list(linked_landscape_run("K93", list(a = c(0.059, 0.08), b = 0.08), 40,
+                                    area = c(2, 1), trait = "b_0"), 3))
+  for (model in names(runs)) {
+    land <- realise_landscape(runs[[model]][[1]], side = 10,
+                              min_size = runs[[model]][[2]])
+    expect_identical(land$meta$model, model)
+    expect_true(land$meta$linked)
+    expect_length(land$stands, nrow(land$patches))
+    expect_true(all(vapply(land$stands, function(s) nrow(s$trees) > 0, TRUE)))
+    data <- page_data(land)
+    expect_identical(data$meta$has_crown, model != "K93")
+    expect_length(data$species, nrow(land$species))
+    expect_named(data$stands[[1]]$rows,
+                 c("size", if (model != "K93") "crown_scale", "stem_diameter"))
+  }
+})
