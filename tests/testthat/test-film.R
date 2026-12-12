@@ -34,10 +34,10 @@ test_that("the bundle file holds what the viewer embeds", {
   skip_if_not_installed("plant")
   stand <- realise_stand(ff16_run(), side = 10)
   file <- withr::local_tempfile(fileext = ".json")
-  write_bundle_json(stand, file)
+  write_stand_json(stand, file)
   expect_identical(paste(readLines(file), collapse = "\n"),
                    as.character(bundle_json(stand, colour_columns(stand))))
-  expect_error(write_bundle_json(stand, file, colour_by = "no_such_column"),
+  expect_error(write_stand_json(stand, file, colour_by = "no_such_column"),
                "Not in the stand")
 })
 
@@ -48,7 +48,7 @@ test_that("Blender's script draws each tree at the sizes stand_long() gives", {
                      realise_stand(k93_run(), side = 20, min_size = 3))) {
     bundle <- withr::local_tempfile(fileext = ".json")
     dump <- withr::local_tempfile(fileext = ".csv")
-    write_bundle_json(stand, bundle)
+    write_stand_json(stand, bundle)
     status <- system2(find_blender(), shQuote(c(
       "-b", "--factory-startup", "--python", blender_script(), "--",
       "--stand", bundle, "--dump", dump)), stdout = FALSE, stderr = FALSE)

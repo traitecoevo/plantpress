@@ -222,9 +222,15 @@ function decodeStand(B) {
   for (let f = 0; f < nF; f++) start[f + 1] += start[f];
   const list = new Int32Array(start[nF]), fill = start.slice(0, nF);
   for (let j = 0; j < nT; j++) for (let f = Math.max(T.birth[j] - 1, 0); f < T.death[j]; f++) list[fill[f]++] = j;
+  const height = unpack(B.rows.size);
+  // The tallest tree at each frame, against which distant patches are cut.
+  const top = new Float32Array(nF);
+  for (let j = 0; j < nT; j++) for (let f = T.birth[j]; f < T.death[j]; f++)
+    top[f] = Math.max(top[f], height[T.offset[j] + f - T.birth[j]]);
   return {
+    top,
     times: B.times, nF, T, species: B.species,
-    height: unpack(B.rows.size), stem: unpack(B.rows.stem_diameter),
+    height, stem: unpack(B.rows.stem_diameter),
     crown: crowned ? unpack(B.rows.crown_scale) : null,
     extras: (B.colour || []).map(unpack),
     lightGrid: B.light.height, light: flat(B.light.value),
@@ -308,7 +314,7 @@ if (isLand) {
   document.getElementById("sub").hidden = false;
   document.getElementById("light").hidden = true;
   document.getElementById("ages").hidden = false;
-  document.getElementById("tile-label").hidden = true;
+  document.getElementById("tile-label").style.display = "none";
   document.getElementById("scrub").setAttribute("aria-label", "Years of the landscape");
   document.getElementById("note").textContent = "Tree sizes and numbers come from the model's size " +
     "distributions, and patch ages from its patch-age distribution. Positions and the patches' " +
@@ -335,7 +341,7 @@ controls.target.set(0, crowned && !isLand ? hTop * 0.3 : 0, 0);
 // A stem map is seen from almost directly above.
 function frameCamera(aspect) {
   const back = Math.max(1, 1.3 / aspect) ** 0.8;
-  if (isLand) camera.position.set(extent * 0.55 * back, extent * (crowned ? 0.6 : 1.3) * back, extent * 0.95 * back);
+  if (isLand) camera.position.set(extent * 0.7 * back, extent * (crowned ? 0.75 : 1.5) * back, extent * 1.2 * back);
   else if (crowned) camera.position.set(side * 1.45 * back, (hTop * 0.8 + 8) * back, side * 1.75 * back);
   else camera.position.set(0, side * 1.5 * back, side * 0.25 * back);
 }
@@ -394,13 +400,16 @@ const lathe = (sp, every, segments) => {
 const DISC = 0.05;
 const disc = segments => new THREE.CylinderGeometry(0.5, 0.5, 1, segments).translate(0, 0.5, 0);
 const stemGeom = new THREE.CylinderGeometry(0.32, 0.5, 1, 7, 1, true).translate(0, 0.5, 0);
+const stemLow = new THREE.CylinderGeometry(0.32, 0.5, 1, 4, 1, true).translate(0, 0.5, 0);
 
 // Level of detail, by a patch's distance from the camera: near patches draw
-// every tree; middle and far ones only trees above a larger size, coarsely,
-// casting no shadow. The cuts are in the model's own size units.
-const NEAR = 0;
+// every tree; middle and far ones only the trees above a share of their own
+// patch's tallest, coarsely and casting no shadow, far ones without stems.
+// Cutting against each patch's own canopy keeps a young patch's saplings in
+// view from afar.
+const NEAR = 0, FAR = 2;
 const lodReach = [side * 2.2, side * 5];
-const lodCut = [0, M.min_size + 0.25 * (hTop - M.min_size), M.min_size + 0.5 * (hTop - M.min_size)];
+const lodShare = [0, 0.3, 0.5];
 const bands = new Int8Array(nP);
 
 const crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -422,7 +431,8 @@ const meshes = species.map((sp, k) => [0, 1, 2].map(b => {
   const cap = near ? Math.max(...stands.map(s => s.maxVisible)) : 256;
   const slot = {
     crown: crowned ? instanced(near ? lathe(sp, 1, 12) : lathe(sp, 4, 6), crownMat, cap, near) : null,
-    stem: crowned && !near ? null : instanced(crowned ? stemGeom : disc(near ? 16 : 8), stemMat, cap, near),
+    stem: crowned && b === FAR ? null
+      : instanced(crowned ? (near ? stemGeom : stemLow) : disc(near ? 16 : 8), stemMat, cap, near),
   };
   slot.key = crowned ? "crown" : "stem";
   slot[slot.key].setColorAt(0, white);
@@ -498,7 +508,7 @@ const col = new THREE.Color();
 // the trees standing whole, whatever their band draws.
 function drawPatch(i, st, age, felling, used, stats) {
   const { f, w } = frameAt(st, age), f1 = Math.min(f + 1, st.nF - 1), band = bands[i];
-  const T = st.T;
+  const T = st.T, cut = lodShare[band] * st.top[f];
   for (const j of st.visible(f)) {
     const k = T.species[j], b = T.birth[j], d = T.death[j];
     let h, cs, sd, grow = 1, fall = 0;
@@ -521,7 +531,7 @@ function drawPatch(i, st, age, felling, used, stats) {
       const s = stats[k];
       s.n++; s.ba += Math.PI * sd * sd / 4; s.top = Math.max(s.top, h);
     }
-    if (h < lodCut[band]) continue;
+    if (h < cut) continue;
     fall = Math.max(fall, felling);
     place(i, T.x[j], T.y[j], pos);
     // A crowned tree falls when it dies; a stem disc shrinks away.

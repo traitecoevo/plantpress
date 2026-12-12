@@ -108,7 +108,20 @@ patch_age_density <- function(results) {
   }
   s <- results$steps[!duplicated(results$steps$time), ]
   s <- s[order(s$time), ]
+  if (s$time[1] > 0) {
+    stop("A landscape restarts its patches at age 0, and this run starts at ",
+         signif(s$time[1], 3), " years", call. = FALSE)
+  }
   d <- s$patch_density
+  ## A patch that outlives the run is disturbed at its end. For a run to
+  ## max_patch_lifetime that is one patch in 16,000; one stopped early cuts
+  ## more short.
+  outlive <- d[length(d)] / d[1]
+  if (outlive > 0.01) {
+    warning(sprintf(paste0("%.0f%% of patches outlive this run's %g years, ",
+                           "and are disturbed at its end"),
+                    100 * outlive, signif(max(s$time), 3)), call. = FALSE)
+  }
   cum <- c(0, cumsum(diff(s$time) * (d[-1] + d[-length(d)]) / 2))
   data.frame(age = s$time, density = d, cdf = cum / cum[length(cum)])
 }
@@ -156,7 +169,7 @@ patch_ages <- function(landscape, time) {
   tab <- landscape$patches
   d <- landscape$disturbances
   d <- d[d$time <= time, ]
-  last <- tapply(d$time, factor(d$patch, levels = tab$patch), max)
+  last <- as.vector(tapply(d$time, factor(d$patch, levels = tab$patch), max))
   ifelse(is.na(last), tab$age + time, time - last)
 }
 
