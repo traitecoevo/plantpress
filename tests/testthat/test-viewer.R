@@ -29,6 +29,20 @@ test_that("write_viewer embeds the stand in one page", {
   expect_false(grepl("<!doctype", paste(readLines(file), collapse = "\n"), fixed = TRUE))
 })
 
+test_that("the page opens with the crowns asked for", {
+  skip_if_not_installed("plant")
+  stand <- realise_stand(ff16_run(), side = 10, min_size = 2)
+  file <- withr::local_tempfile(fileext = ".html")
+  write_viewer(stand, file)
+  html <- paste(readLines(file), collapse = "\n")
+  expect_match(html, 'let crownStyle = "foliage";', fixed = TRUE)
+  expect_false(grepl("__CROWNS__", html, fixed = TRUE))
+  write_viewer(stand, file, crowns = "solid")
+  expect_match(paste(readLines(file), collapse = "\n"),
+               'let crownStyle = "solid";', fixed = TRUE)
+  expect_error(write_viewer(stand, file, crowns = "lumpy"), "should be one of")
+})
+
 test_that("a stand of one tree sends its trees as arrays", {
   skip_if_not_installed("plant")
   stand <- realise_stand(ff16_run(), side = 10, min_size = 2)

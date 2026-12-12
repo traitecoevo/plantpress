@@ -76,6 +76,9 @@ def parse_args(argv):
     p.add_argument("--resolution", default="1920x1080", help="WIDTHxHEIGHT")
     p.add_argument("--engine", choices=["eevee", "cycles"], default="eevee")
     p.add_argument("--samples", type=int, default=32)
+    p.add_argument("--crowns", choices=["foliage", "solid"], default="foliage",
+                   help="foliage clusters shaded by the light at their height, or the "
+                   "solid crown outline shaded by the light at its centre")
     p.add_argument("--colour", default="species",
                    help="species (each foliage cluster shaded by the light at its height), light, height, "
                    "or a column the bundle carries as a colour")
@@ -212,14 +215,17 @@ def ramp(stops, u):
     return s[i] * (1 - r) + s[i + 1] * r
 
 
-def tree_colours(stand, st, k, by):
+def tree_colours(stand, st, k, by, solid=False):
     n = len(st["tree"])
     sp = stand.species[k]
     z = st["size"] * sp["eta_c"] if stand.crowned else st["size"]
     if by == "species":
-        # Foliage is shaded cluster by cluster (Scene.fill_foliage()); a stem
-        # map's discs, seen from above, keep their species' colour.
-        return np.repeat(hex_rgb(SPECIES_COLOURS[k % len(SPECIES_COLOURS)])[None, :], n, axis=0)
+        # Foliage is shaded cluster by cluster (foliage_points()), a solid
+        # crown by the light at its centre; a stem map's discs, seen from
+        # above, keep their species' colour.
+        shade = 0.62 + 0.38 * stand.light_at(st["f"] + st["w"], z) \
+            if stand.crowned and solid else np.ones(n)
+        return hex_rgb(SPECIES_COLOURS[k % len(SPECIES_COLOURS)])[None, :] * shade[:, None]
     if by == "light":
         return ramp(RAMP_LIGHT, stand.light_at(st["f"] + st["w"], z))
     if by == "height":
@@ -331,6 +337,25 @@ def blob(name):
     return mesh
 
 
+def lathe(name, u, r, segments=16):
+    """A solid crown: the profile (relative radius r against relative height
+    u) turned about the z axis, unit height, base at the origin."""
+    u, r = np.asarray(u, float), np.asarray(r, float)
+    a = np.linspace(0, 2 * math.pi, segments, endpoint=False)
+    verts = [(ri * math.cos(t), ri * math.sin(t), ui) for ui, ri in zip(u, r) for t in a]
+    faces = []
+    for i in range(len(u) - 1):
+        for s in range(segments):
+            p, q = i * segments + s, i * segments + (s + 1) % segments
+            faces.append((p, q, q + segments, p + segments))
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.validate()
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    return mesh
+
+
 def cylinder(name, r_bottom, r_top, segments, cap):
     """A unit-height cylinder, base at the origin."""
     a = np.linspace(0, 2 * math.pi, segments, endpoint=False)
@@ -389,6 +414,7 @@ class Scene:
         self.stand = stand
         self.args = args
         self.colour = args.colour
+        self.solid = args.crowns == "solid"
         if self.colour not in ("species", "light", "height") and \
                 self.colour not in stand.extras:
             offered = ", ".join(["species", "light", "height", *stand.extras])
@@ -422,9 +448,17 @@ class Scene:
             if s.crowned:
                 stem = template(f"stem {k + 1}", cylinder(f"stem {k + 1}", 0.5, 0.32, 7, False),
                                 bark, parts)
-                self.points.append(cloud(f"species {k + 1}", [("stem", stem)]))
-                cluster = template(f"cluster {k + 1}", blob(f"cluster {k + 1}"), coloured, parts)
-                self.foliage.append(cloud(f"foliage {k + 1}", [("blob", cluster)]))
+                if self.solid:
+                    crown = template(f"crown {k + 1}",
+                                     lathe(f"crown {k + 1}", sp["profile"]["u"],
+                                           sp["profile"]["r"]), coloured, parts)
+                    self.points.append(cloud(f"species {k + 1}",
+                                             [("crown", crown), ("stem", stem)]))
+                else:
+                    self.points.append(cloud(f"species {k + 1}", [("stem", stem)]))
+                    cluster = template(f"cluster {k + 1}", blob(f"cluster {k + 1}"),
+                                       coloured, parts)
+                    self.foliage.append(cloud(f"foliage {k + 1}", [("blob", cluster)]))
             else:
                 disc = template(f"disc {k + 1}", cylinder(f"disc {k + 1}", 0.5, 0.5, 24, True),
                                 coloured, parts)
@@ -583,7 +617,7 @@ class Scene:
         for k, obj in enumerate(self.points):
             st = s.state(t, k)
             rot, rgb = self.fill(obj.data, st, k)
-            if s.crowned:
+            if self.foliage:
                 self.fill_foliage(self.foliage[k].data, st, k, rot, rgb)
         if s.crowned:
             light = float(s.light_at(t, 0.0))
@@ -617,11 +651,14 @@ class Scene:
         self.attribute(mesh, "rotation", "QUATERNION", quat)
         sd, h = st["stem"] * grow, st["size"] * grow
         if s.crowned:
+            if self.solid:
+                cs = st["crown"] * grow
+                self.attribute(mesh, "crown", "FLOAT_VECTOR", np.column_stack([cs, cs, h]))
             self.attribute(mesh, "stem", "FLOAT_VECTOR", np.column_stack([sd, sd, h]))
         else:
             self.attribute(mesh, "stem", "FLOAT_VECTOR",
                            np.column_stack([sd, sd, np.full(n, DISC) * grow]))
-        rgb = tree_colours(s, st, k, self.colour) if n else np.zeros((0, 3))
+        rgb = tree_colours(s, st, k, self.colour, self.solid) if n else np.zeros((0, 3))
         self.attribute(mesh, "colour", "FLOAT_COLOR",
                        np.column_stack([rgb, np.ones(n)]) if n else np.zeros((0, 4)))
         mesh.update()

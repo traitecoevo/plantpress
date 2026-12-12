@@ -2,8 +2,9 @@
 #'
 #' Writes the stand's renderer bundle ([write_stand_json()]) and runs
 #' plantpress's Blender script on it headless. The script builds the stand as
-#' the 3D viewer draws it, from the same bundle: each species' crown outline
-#' turned about the stem, scaled to each tree's size, coloured by species and
+#' the 3D viewer draws it, from the same bundle: each crown as clusters of
+#' foliage inside the species' crown outline (or, with `crowns = "solid"`, as
+#' the outline itself), scaled to each tree's size, coloured by species and
 #' shaded by the light it gets; a tree grows in when it first passes the size
 #' threshold and falls when it dies. The camera turns slowly about the patch,
 #' and copies of the patch surround it, which join without a seam because
@@ -31,6 +32,9 @@
 #' @param colour What colours the trees: `"species"` (each species' colour,
 #'   darkened in the shade), `"light"` (the light a crown gets), `"height"`, or
 #'   any numeric column of the stand's rows, such as `"net_mass_production_dt"`.
+#' @param crowns `"foliage"`, each crown drawn as clusters shaded by the light
+#'   at their height, or `"solid"`, the crown outline, one colour per tree
+#'   shaded by the light at its centre.
 #' @param orbit Degrees the camera turns about the stand over the film.
 #' @param tiles Rings of copies of the patch around it; 0 for the patch alone.
 #' @param label Show the year in the corner.
@@ -41,9 +45,11 @@
 render_film <- function(stand, file, still = NULL, years = NULL, seconds = 20,
                         fps = 24, resolution = c(1920, 1080),
                         engine = c("eevee", "cycles"), samples = 32,
-                        colour = "species", orbit = 60, tiles = 2,
-                        label = TRUE, blender = NULL, quiet = TRUE) {
+                        colour = "species", crowns = c("foliage", "solid"),
+                        orbit = 60, tiles = 2, label = TRUE, blender = NULL,
+                        quiet = TRUE) {
   engine <- match.arg(engine)
+  crowns <- match.arg(crowns)
   if (!inherits(stand, "plantpress_stand")) {
     stop("render_film() draws a plantpress_stand, from realise_stand()",
          call. = FALSE)
@@ -61,6 +67,7 @@ render_film <- function(stand, file, still = NULL, years = NULL, seconds = 20,
             "--seconds", seconds, "--fps", fps,
             "--resolution", paste(resolution, collapse = "x"),
             "--engine", engine, "--samples", samples, "--colour", colour,
+            "--crowns", crowns,
             "--orbit", orbit, "--tiles", tiles,
             if (!is.null(still)) c("--still", still),
             if (!is.null(years)) c("--years", years),

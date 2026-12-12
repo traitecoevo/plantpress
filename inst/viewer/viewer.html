@@ -169,6 +169,12 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
         <label><input type="radio" name="colour" id="col-height" value="height"><span id="col-height-label">Height</span></label>
       </div>
     </div>
+    <div class="ctl" id="crowns-ctl">Crowns
+      <div class="seg" role="radiogroup" aria-label="Draw crowns as">
+        <label><input type="radio" name="crowns" id="crowns-foliage" value="foliage"><span>Foliage</span></label>
+        <label><input type="radio" name="crowns" id="crowns-solid" value="solid"><span>Solid</span></label>
+      </div>
+    </div>
     <label class="check" for="tile" id="tile-label"><input type="checkbox" id="tile"> Repeat patch</label>
     <label class="check" for="shadows"><input type="checkbox" id="shadows" checked> Shadows</label>
     <p class="note" id="note">Tree sizes and numbers come from the model's size distributions. Positions are illustrative: the model has no space.</p>
@@ -577,12 +583,21 @@ function instanced(geom, mat, capacity, near) {
 }
 // Per species, per band: crowns and stems (or discs); `key` names the one that
 // carries the colour.
+// Near crowns come in two styles (`forms`), foliage clusters or the solid
+// outline, sharing one light-row attribute; applyCrowns() puts the chosen one
+// on the mesh.
 const meshes = species.map((sp, k) => [0, 1, 2].map(b => {
   const near = b === NEAR;
   const cap = near ? Math.max(...stands.map(s => s.maxVisible)) : 256;
+  const forms = crowned && near ? {
+    foliage: { geometry: withRow(foliage(sp), cap), material: foliageMat },
+    solid: { geometry: lathe(sp, 1, 12), material: crownMat },
+  } : null;
+  if (forms) forms.solid.geometry.setAttribute("aRow", forms.foliage.geometry.getAttribute("aRow"));
   const slot = {
-    crown: crowned ? instanced(withRow(near ? foliage(sp) : lathe(sp, 4, 6), cap),
-                               near ? foliageMat : crownMat, cap, near) : null,
+    forms,
+    crown: !crowned ? null : near ? instanced(forms.foliage.geometry, foliageMat, cap, near)
+      : instanced(withRow(lathe(sp, 4, 6), cap), crownMat, cap, near),
     stem: instanced(crowned ? (near ? stemGeom : stemLow) : disc(near ? 16 : 8), stemMat, cap, near),
   };
   slot.key = crowned ? "crown" : "stem";
@@ -597,7 +612,11 @@ function room(slot, c) {
     if (!old || c < old.instanceMatrix.count) continue;
     const cap = Math.max(c + 1, old.instanceMatrix.count * 2);
     const row = old.geometry.getAttribute("aRow");
-    if (row) withRow(old.geometry, cap).getAttribute("aRow").array.set(row.array);
+    if (row) {
+      const grown = withRow(old.geometry, cap).getAttribute("aRow");
+      grown.array.set(row.array);
+      if (slot.forms) for (const f of Object.values(slot.forms)) f.geometry.setAttribute("aRow", grown);
+    }
     const m = instanced(old.geometry, old.material, cap, old.castShadow);
     m.instanceMatrix.array.set(old.instanceMatrix.array);
     if (old.instanceColor) {
@@ -692,6 +711,19 @@ const ramp = (stops, x) => {
 const speciesCol = SPECIES_COLOURS.map(c => new THREE.Color(c));
 
 let colourBy = "species";
+// How near crowns are drawn: "foliage" or "solid", from write_viewer(crowns =).
+let crownStyle = "__CROWNS__";
+function applyCrowns() {
+  for (const sl of meshes) {
+    const slot = sl[NEAR];
+    if (!slot.forms) continue;
+    const f = slot.forms[crownStyle];
+    slot.crown.geometry = f.geometry;
+    slot.crown.material = f.material;
+    slot.crown.customDepthMaterial = f.material.userData.depth;
+  }
+  shading.uShade.value = colourBy === "species" && crownStyle === "foliage" ? 1 : 0;
+}
 const mat4 = new THREE.Matrix4(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
 const quat = new THREE.Quaternion(), turn = new THREE.Quaternion(), axis = new THREE.Vector3();
 const upAxis = new THREE.Vector3(0, 1, 0);
@@ -759,9 +791,11 @@ function drawPatch(i, st, age, felling, used, stats, own) {
     // The light the tree sees: at its crown's centre, or at its own size.
     const zLight = crowned ? h * species[k].eta_c : h;
     if (colourBy === "species") {
-      // Crowns are shaded by the light at each height (crownMaterial); a stem
-      // map's discs, seen from above, keep their species' colour.
+      // Foliage is shaded by the light at each height (crownMaterial), solid
+      // crowns by the light at their centre; a stem map's discs, seen from
+      // above, keep their species' colour.
       col.copy(speciesCol[k % speciesCol.length]);
+      if (crowned && crownStyle === "solid") col.multiplyScalar(0.62 + 0.38 * lightAt(st, f, w, zLight));
     } else if (colourBy === "light") {
       col.copy(ramp(RAMPS.light.stops, lightAt(st, f, w, zLight)));
     } else if (colourBy === "height") {
@@ -811,6 +845,9 @@ function update(tau) {
     const u = m.userData;
     if (!u.slot) continue;
     const src = u.slot[u.key];
+    m.geometry = src.geometry;
+    m.material = src.material;
+    m.customDepthMaterial = src.customDepthMaterial;
     m.instanceMatrix = src.instanceMatrix;
     if (src.instanceColor) m.instanceColor = src.instanceColor;
     m.count = src.count;
@@ -988,9 +1025,14 @@ for (const x of extras) {
 document.querySelectorAll('input[name="colour"]').forEach(el =>
   el.addEventListener("change", () => {
     colourBy = el.value;
-    shading.uShade.value = colourBy === "species" ? 1 : 0;
+    applyCrowns();
     showRamp(); dirty = true;
   }));
+if (!crowned) document.getElementById("crowns-ctl").style.display = "none";
+document.getElementById(`crowns-${crownStyle}`).checked = true;
+applyCrowns();
+document.querySelectorAll('input[name="crowns"]').forEach(el =>
+  el.addEventListener("change", () => { crownStyle = el.value; applyCrowns(); dirty = true; }));
 document.getElementById("tile").addEventListener("change", e => {
   tiles.visible = e.target.checked;
   fitShadow(side * (e.target.checked ? 1.8 : 0.8));

@@ -15,6 +15,7 @@ render_film(
   engine = c("eevee", "cycles"),
   samples = 32,
   colour = "species",
+  crowns = c("foliage", "solid"),
   orbit = 60,
   tiles = 2,
   label = TRUE,
@@ -46,6 +47,10 @@ tracer (\code{"cycles"}, slower and softer).}
 darkened in the shade), \code{"light"} (the light a crown gets), \code{"height"}, or
 any numeric column of the stand's rows, such as \code{"net_mass_production_dt"}.}
 
+\item{crowns}{\code{"foliage"}, each crown drawn as clusters shaded by the light
+at their height, or \code{"solid"}, the crown outline, one colour per tree
+shaded by the light at its centre.}
+
 \item{orbit}{Degrees the camera turns about the stand over the film.}
 
 \item{tiles}{Rings of copies of the patch around it; 0 for the patch alone.}
@@ -62,8 +67,9 @@ any numeric column of the stand's rows, such as \code{"net_mass_production_dt"}.
 \description{
 Writes the stand's renderer bundle (\code{\link[=write_stand_json]{write_stand_json()}}) and runs
 plantpress's Blender script on it headless. The script builds the stand as
-the 3D viewer draws it, from the same bundle: each species' crown outline
-turned about the stem, scaled to each tree's size, coloured by species and
+the 3D viewer draws it, from the same bundle: each crown as clusters of
+foliage inside the species' crown outline (or, with \code{crowns = "solid"}, as
+the outline itself), scaled to each tree's size, coloured by species and
 shaded by the light it gets; a tree grows in when it first passes the size
 threshold and falls when it dies. The camera turns slowly about the patch,
 and copies of the patch surround it, which join without a seam because

@@ -6,10 +6,11 @@
 #' Quarto page or published.
 #'
 #' Each crown is drawn as clusters of foliage inside the model's crown outline,
-#' shaded by the stand's light at each cluster's height. A landscape is drawn
-#' with level of detail: patches near the camera show every tree, and those
-#' further off only the taller trees, as the crown's solid outline, casting no
-#' shadow.
+#' shaded by the stand's light at each cluster's height, or, as the page's
+#' Crowns switch chooses, as the solid outline itself, one colour per tree
+#' shaded by the light at its centre. A landscape is drawn with level of
+#' detail: patches near the camera show every tree, and those further off only
+#' the taller trees, as the crown's solid outline, casting no shadow.
 #'
 #' @param stand A `plantpress_stand` from [realise_stand()], or a
 #'   `plantpress_landscape` from [realise_landscape()].
@@ -25,10 +26,14 @@
 #'   Each adds two bytes per tree per frame to the page. The default offers
 #'   growth (`net_mass_production_dt`) and leaf area (`area_leaf`) where the
 #'   model has them; K93 has neither.
+#' @param crowns How the page first draws crowns: `"foliage"` (clusters
+#'   inside the crown outline) or `"solid"` (the outline itself). The page
+#'   switches between them; a model without crowns ignores this.
 #' @return `file`, invisibly.
 #' @export
 write_viewer <- function(stand, file, title = NULL, standalone = TRUE,
-                         colour_by = NULL) {
+                         colour_by = NULL, crowns = c("foliage", "solid")) {
+  crowns <- match.arg(crowns)
   if (is.null(title)) {
     title <- if (is_landscape(stand)) "Landscape through time" else "Stand through time"
   }
@@ -40,6 +45,7 @@ write_viewer <- function(stand, file, title = NULL, standalone = TRUE,
   json <- gsub("</", "<\\/", bundle_json(stand, colour_by), fixed = TRUE)
   html <- splice(html, "__STAND_TITLE__", title)
   html <- splice(html, "__STAND_DATA__", json)
+  html <- splice(html, "__CROWNS__", crowns)
   if (standalone) {
     html <- paste0("<!doctype html>\n<html lang=\"en\">\n<head>\n",
                    "<meta charset=\"utf-8\">\n",
