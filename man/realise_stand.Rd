@@ -61,5 +61,5 @@ seeded visual device: best-candidate sampling on a torus, spacing larger
 trees by crown (or stem) size, so the patch tiles seamlessly. So is the
 arrangement of foliage within a crown: renderers draw each crown as clusters
 inside the model's outline, whose heights follow its leaf area but whose
-places are drawn at random, under the stand's seed.
+places are drawn at random, once per species.
 }
