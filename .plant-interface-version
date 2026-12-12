@@ -1,17 +1,20 @@
 # The plant ref this package was last built and checked against, and the plant
 # breaking changes it has absorbed. Same convention as regnans, fieldtrial and
 # logpile.
-migrated_on: 2026-11-16
+migrated_on: 2026-12-12
 plant_version: 2.0.0.9002
-plant_ref: develop@bbae0a79 (2026-11-16, plant#809; odelia 0.11.2 @v0.11.2, phylloptim 0.38.0 @e0f2109)
+plant_ref: develop@efc4b49a (2026-12-12, plant#922; odelia 0.12.7 @v0.12.7, phylloptim 0.42.4 @2a1b7e95)
 applied_breaking_changes:
+  - registry-descriptions  # plant#844: parameter_table() reads its descriptions, symbols and units from the model registry, not inst/docs/FF16/*.csv; the report's parameter table now reads them from there, with its maths spaced
+  - sampler-zero-frame  # plant#922: sample_size_distribution() draws nothing at a time whose new birth dates carry no density, where it failed; since plant#880 a closed TF24 stand reaches that late in a run (the 3-year TF24 test run did)
+  - tf24-expand-state-columns  # plant#881, #887: TF24's expand_state() adds huber_value_base and conduit_widening_base; realise_stand() keeps every column, so stand_long() carries them
   - figures-to-plantpress  # plant#809: plot_size_distribution(), TF24_plot_diagnostics() and FF16_generate_stand_report() leave plant; plantpress has plot_size_distribution() and plot_water() (#15)
   - plotting-exports  # plant#800: the crown shape is read with plant::canopy_profile() under the run's tidy()$control, the size's meaning and units with plant::model_size(), and K93's stem sizes and competition field from expand_state() and the tidied environment; plantpress's own copies of the Yokozawa profile and eta_c are gone. expand_state() now pairs species with strategies by number, so tree_geometry() no longer makes species a factor
   - k-s-from-whole-stem-removed  # plant#802: TF24_K_s_from_whole_stem() removed; not used here
   - offspring-height-tol  # plant#798: Control$offspring_production_tol -> offspring_height_tol and a newborn's height by TOMS748 to 1e-12; not set here, and the runs this package draws move only at that tolerance
   - one-run-verb  # plant#779 (#428): run_scm(p, ctrl = ctrl, collect = TRUE) -> tidy(run(p, control = ctrl, record = "steps")); realise_stand() takes the plant_run (and tidies it) or the tidied list, and refuses anything else by name. scm_base_parameters() became default_parameters(), not base_parameters(): see the next entry
   - tradeoffs-travel-with-parameters  # plant#731: the bare base parameters attach no trade-offs, so the demo, README and tests build on default_parameters("FF16", quiet = TRUE) to keep lma deriving k_l and the other FF16 parameters, as before
-# Checked and not affected (no call sites): stochastic arrivals in C++ and
+# Checked and not affected (no call sites): TF24's theta -> theta_tip (#881; the tests set lma); the stochastic patch's area in control() (#816); run(individual) in C++ (#869); refined schedules in events (#865, #861); scenarios as recipes (#824); gradient_control()'s sixth entry; run(threads = ) (#903); the TF24 and FF16 re-bless batches (#858, #847), which move numbers this package draws but does not pin; the folded C++ headers (#915). Earlier: stochastic arrivals in C++ and
 # stochastic events (#806, #801); TF24f's collar bracket (#805); odelia's
 # TOMS748 and the odelia 0.11.2 / phylloptim 0.38.0 pins it brought (#807);
 # the stochastic solver's death checks on
