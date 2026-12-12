@@ -28,7 +28,7 @@ Suggests:
     testthat (>= 3.0.0),
     withr
 Remotes:
-    traitecoevo/plant@bbae0a7934f6f46808e9bcd50addcf6484a5f1d1
+    traitecoevo/plant@efc4b49ad460806ac869f6093121ce7e25f88f1b
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 8.0.0
