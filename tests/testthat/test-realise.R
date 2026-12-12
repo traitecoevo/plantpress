@@ -51,3 +51,18 @@ test_that("anything but a run or a tidied deterministic run is refused", {
   expect_error(realise_stand(list(p = 1, species = data.frame())),
                "tidied deterministic run")
 })
+
+test_that("the crowns' random numbers leave the trees where they were", {
+  skip_if_not_installed("plant")
+  run <- ff16_run()
+  stand <- realise_stand(run, side = 10)
+  crown <- species_crown
+  ## Crowns that drew many more random numbers place every tree the same.
+  local_mocked_bindings(species_crown = function(...) {
+    stats::runif(1000)
+    crown(...)
+  })
+  again <- realise_stand(run, side = 10)
+  expect_identical(again$trees, stand$trees)
+  expect_false(identical(again$crowns, stand$crowns))
+})
