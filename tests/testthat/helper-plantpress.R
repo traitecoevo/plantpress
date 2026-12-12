@@ -24,3 +24,7 @@ tf24_run <- cached(function() {
 k93_run <- cached(function() {
   birth_date_run("K93", plant::trait_matrix(c(0.059, 0.08), "b_0"), 40)
 })
+## Four FF16 species over three years, for the figures that panel species.
+four_species_run <- cached(function() {
+  birth_date_run("FF16", plant::trait_matrix(c(0.06, 0.1, 0.15, 0.2), "lma"), 3)
+})

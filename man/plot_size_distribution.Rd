@@ -4,7 +4,7 @@
 \alias{plot_size_distribution}
 \title{Size distribution through time}
 \usage{
-plot_size_distribution(data_species, model = NULL)
+plot_size_distribution(data_species, model = NULL, by_species = FALSE)
 }
 \arguments{
 \item{data_species}{A tidied run's \code{species} table, or the run itself (a
@@ -14,6 +14,9 @@ plot_size_distribution(data_species, model = NULL)
 table, which does not record it. A run labels its own, and \code{model} is
 then ignored. With neither the axis reads "Height (m)", as in every model
 sized by height.}
+
+\item{by_species}{Draw each species in a panel of its own, on shared axes.
+Many species on one panel are hard to tell apart.}
 }
 \value{
 A ggplot.

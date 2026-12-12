@@ -19,5 +19,6 @@ A named list of ggplots and patchworks.
 \description{
 The 2D figures as a named list, each drawn only where the run carries what
 it reads: the water figure for a run that records soil water, for example.
-The stand report is built from this list.
+The stand report is built from this list. With more than three species
+present, the size distribution draws each in a panel of its own.
 }

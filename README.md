@@ -39,7 +39,7 @@ renders the stand in [Blender](https://www.blender.org), headless, as the viewer
 
 Each figure takes a run (a `plant_run` or its tidied list) and returns a ggplot, restyled with `+ theme(...)`, or for the figures of several panels a patchwork, restyled throughout with `& theme(...)`:
 
-- `plot_size_distribution()`: each cohort's size through time, shaded by density.
+- `plot_size_distribution()`: each cohort's size through time, shaded by density; `by_species = TRUE` draws each species in a panel of its own.
 - `plot_stand_totals()`: density, leaf area index, basal area and biomass by tissue through time.
 - `plot_by_size()`: growth, mortality and fecundity against size at chosen patch ages.
 - `plot_light_profile()`: light through the canopy at chosen ages.

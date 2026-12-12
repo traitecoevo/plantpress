@@ -35,6 +35,26 @@ test_that("an FF16 report holds every figure and the inputs that differ", {
   expect_match(contents$subtitle, "^FF16, 2 species, 40 years$")
 })
 
+test_that("a report sizes a figure of wrapped panels by its rows", {
+  skip_if_not_installed("plant")
+  contents <- report_contents(four_species_run())
+  ## Four species, three to a row: two rows of panels.
+  expect_equal(contents$figures$size_distribution$height, 0.6 + 2.4 * 2)
+})
+
+test_that("Markdown in a title is escaped, so it is printed as given", {
+  expect_identical(markdown_literal("A *b* <i>c</i> & d_e"),
+                   "A \\*b\\* \\<i\\>c\\<\\/i\\> \\& d\\_e")
+  ## Quotes are left for typographic quotes; a backslash before a character
+  ## that is not ASCII punctuation would be printed, so none is added.
+  expect_identical(markdown_literal("Daniel's \"run\" \u00e9\u2013"),
+                   "Daniel's \"run\" \u00e9\u2013")
+  expect_identical(markdown_literal("a\\b"), "a\\\\b")
+  ## One line: an indent would make a code block, a blank line a paragraph.
+  expect_identical(markdown_literal("    Run\n\n 1 "), "Run 1")
+  expect_error(stand_report(ff16_run(), tempfile(), title = NULL), "one string")
+})
+
 test_that("a TF24 report adds the water figure and the soil", {
   skip_if_not_installed("plant")
   contents <- report_contents(tf24_run())
@@ -126,12 +146,20 @@ test_that("a report renders to one self-contained page", {
   skip_if_not_installed("quarto")
   skip_if(is.null(quarto::quarto_path()), "no Quarto CLI")
   file <- withr::local_tempfile(fileext = ".html")
-  expect_identical(stand_report(ff16_run(), file, title = "Two FF16 species",
+  expect_identical(stand_report(ff16_run(), file,
+                                title = "Two FF16 species <b>*bold*</b> {{< meta subtitle >}}",
                                 viewer = TRUE), file)
   html <- paste(readLines(file, warn = FALSE), collapse = "\n")
   ## grepl(), not expect_match(), which would print the whole page.
   has <- function(text) grepl(text, html, fixed = TRUE)
-  expect_true(has("<title>Two FF16 species</title>"))
+  ## The title is printed as given, not read as Markdown, HTML or a Quarto
+  ## shortcode.
+  expect_true(has(">FF16, 2 species, 40 years<"))
+  for (tag in c("<title>", "<h1 class=\"title\">")) {
+    expect_true(has(paste0(tag, "Two FF16 species &lt;b&gt;*bold*&lt;/b&gt; ",
+                           "{{&lt; meta subtitle &gt;}}<")),
+                label = tag)
+  }
   for (heading in c("Inputs", "Parameters", "Numerical settings",
                     "Environment", "Size distribution through time",
                     "Growth, mortality and fecundity by size", "Stand totals",

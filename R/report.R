@@ -18,7 +18,8 @@
 #'
 #' @inheritParams plot_by_size
 #' @param file Path of the HTML file to write.
-#' @param title The report's title.
+#' @param title The report's title, one line of text printed as given: it is
+#'   not read as Markdown, though straight quotes become typographic ones.
 #' @param viewer Embed the 3D viewer of the stand ([realise_stand()] and
 #'   [write_viewer()] with their defaults). It needs a run carried in birth
 #'   date, and adds several MB to the page for a long run.
@@ -33,6 +34,9 @@
 #' }
 stand_report <- function(x, file, ages = NULL, title = "Stand report",
                          viewer = FALSE, quiet = TRUE) {
+  if (!is.character(title) || length(title) != 1 || is.na(title)) {
+    stop("`title` must be one string", call. = FALSE)
+  }
   if (!requireNamespace("quarto", quietly = TRUE) ||
       is.null(quarto::quarto_path())) {
     stop("stand_report() needs the Quarto CLI and the quarto package; ",
@@ -51,9 +55,10 @@ stand_report <- function(x, file, ages = NULL, title = "Stand report",
   restore <- set_env(R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep),
                      QUARTO_R = R.home("bin"))
   on.exit(restore(), add = TRUE)
+  ## Quarto reads the title as Markdown; escaped, it is printed as given.
   quarto::quarto_render(input, execute_params = list(contents = "contents.rds"),
-                        metadata = list(title = contents$title,
-                                        subtitle = contents$subtitle),
+                        metadata = list(title = markdown_literal(contents$title),
+                                        subtitle = markdown_literal(contents$subtitle)),
                         quiet = quiet, as_job = FALSE)
   if (!file.copy(file.path(dir, "stand-report.html"), file, overwrite = TRUE)) {
     stop("Could not write ", file, call. = FALSE)
@@ -74,6 +79,8 @@ report_contents <- function(x, ages = NULL, title = "Stand report",
     plot <- figures[[key]]
     if (inherits(plot, "patchwork")) {
       about$height <- 2.6 * ceiling(length(plot) / 2)
+    } else if (inherits(plot$facet, "FacetWrap")) {
+      about$height <- max(about$height, 0.6 + 2.4 * panel_rows(plot))
     }
     c(about, list(plot = plot))
   })
@@ -88,9 +95,27 @@ report_contents <- function(x, ages = NULL, title = "Stand report",
        viewer = if (viewer) viewer_page(res))
 }
 
+## Text that Markdown prints as it is, on one line: whitespace collapsed (a
+## leading indent would make a code block, a blank line a second paragraph),
+## every ASCII punctuation mark escaped (a backslash before any other
+## character would be printed), but for quotes, which are left to become
+## typographic ones, and a Quarto shortcode, which Quarto expands after the
+## escapes are read, given Quarto's own escape (triple braces).
+markdown_literal <- function(x) {
+  x <- trimws(gsub("[[:space:]]+", " ", x))
+  x <- gsub(">}}", ">}}}", gsub("{{<", "{{{<", x, fixed = TRUE), fixed = TRUE)
+  gsub("((?![\"'])[!-/:-@[-`{-~])", "\\\\\\1", x, perl = TRUE)
+}
+
+## Rows of panels in a faceted ggplot.
+panel_rows <- function(plot) {
+  max(ggplot2::ggplot_build(plot)$layout$layout$ROW)
+}
+
 ## Each figure's heading and an account of what it shows, by its name in
 ## stand_figures(). A figure with no entry is shown under its name; heights
-## of the patchworks follow their panel count.
+## of the patchworks follow their panel count, and of a figure of wrapped
+## panels its rows, with the height here as the least.
 report_sections <- list(
   size_distribution = list(
     title = "Size distribution through time",
