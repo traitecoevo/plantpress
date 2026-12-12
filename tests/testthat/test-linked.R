@@ -62,7 +62,10 @@ test_that("a species is the same wherever its strategy is identical", {
   expect_identical(land$species$label, c("lma = 0.0825", "lma = 0.2", "lma = 0.1"))
   expect_equal(land$stand_species, list(1:2, 2L, 3L))
   expect_length(land$crowns, 3)
-  expect_equal(land$crowns[[2]], land$stands[[2]]$crowns[[1]])
+  ## Its crown is the first stand's holding it (the ridge's: each stand draws
+  ## its own foliage clusters), with the outline every patch shares.
+  expect_identical(land$crowns[[2]], land$stands[[1]]$crowns[[2]])
+  expect_identical(land$crowns[[2]]$profile, land$stands[[2]]$crowns[[1]]$profile)
   ## The gully's one species is its run's species 1, and the ridge's species 2.
   expect_identical(land$stands[[2]]$species$label, "species 1")
 
