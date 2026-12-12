@@ -4,7 +4,14 @@
 \alias{write_viewer}
 \title{Write a stand or a landscape as an interactive 3D page}
 \usage{
-write_viewer(stand, file, title = NULL, standalone = TRUE, colour_by = NULL)
+write_viewer(
+  stand,
+  file,
+  title = NULL,
+  standalone = TRUE,
+  colour_by = NULL,
+  crowns = c("foliage", "solid")
+)
 }
 \arguments{
 \item{stand}{A \code{plantpress_stand} from \code{\link[=realise_stand]{realise_stand()}}, or a
@@ -25,6 +32,10 @@ from plant and \code{\link[plant:expand_state]{plant::expand_state()}}) with the
 Each adds two bytes per tree per frame to the page. The default offers
 growth (\code{net_mass_production_dt}) and leaf area (\code{area_leaf}) where the
 model has them; K93 has neither.}
+
+\item{crowns}{How the page first draws crowns: \code{"foliage"} (clusters
+inside the crown outline) or \code{"solid"} (the outline itself). The page
+switches between them; a model without crowns ignores this.}
 }
 \value{
 \code{file}, invisibly.
@@ -37,8 +48,9 @@ Quarto page or published.
 }
 \details{
 Each crown is drawn as clusters of foliage inside the model's crown outline,
-shaded by the stand's light at each cluster's height. A landscape is drawn
-with level of detail: patches near the camera show every tree, and those
-further off only the taller trees, as the crown's solid outline, casting no
-shadow.
+shaded by the stand's light at each cluster's height, or, as the page's
+Crowns switch chooses, as the solid outline itself, one colour per tree
+shaded by the light at its centre. A landscape is drawn with level of
+detail: patches near the camera show every tree, and those further off only
+the taller trees, as the crown's solid outline, casting no shadow.
 }
