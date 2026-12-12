@@ -115,14 +115,7 @@ stand_bundle <- function(stand, colour_by = character(0)) {
   x <- list(
     meta = stand$meta,
     times = stand$times,
-    species = lapply(seq_len(nrow(stand$species)), function(k) {
-      out <- as.list(stand$species[k, ])
-      if (crowned) {
-        out$profile <- stand$crowns[[k]]$profile
-        out$clusters <- stand$crowns[[k]]$clusters
-      }
-      out
-    }),
+    species = species_bundle(stand$species, if (crowned) stand$crowns),
     ## I() keeps a stand of one tree as arrays under auto_unbox.
     trees = lapply(list(species = match(tr$species, stand$species$id) - 1L,
                         x = tr$x, y = tr$y, birth = tr$birth_frame - 1L,
@@ -134,6 +127,19 @@ stand_bundle <- function(stand, colour_by = character(0)) {
     }),
     light = stand$light)
   x
+}
+
+## Species as a renderer reads them: each with its crown's outline and the
+## foliage clusters inside it, if it has a crown.
+species_bundle <- function(species, crowns = NULL) {
+  lapply(seq_len(nrow(species)), function(k) {
+    out <- as.list(species[k, ])
+    if (!is.null(crowns)) {
+      out$profile <- crowns[[k]]$profile
+      out$clusters <- crowns[[k]]$clusters
+    }
+    out
+  })
 }
 
 ## A stand's bundle, or a landscape's (landscape_bundle()), as JSON.

@@ -258,11 +258,15 @@ light_profile <- function(light, times, h_top, n = 48) {
 ## any trait differs, else any parameter, never a derived one or a control,
 ## each as plant's parameter table classes it.
 species_labels <- function(p) {
-  pars <- lapply(p$strategies, `[[`, "pars")
+  strategy_labels(lapply(p$strategies, `[[`, "pars"), plant::model_size(p)$model)
+}
+
+## The same labels for a list of strategies' parameters, which may come from
+## several runs of one model (a linked landscape's patches).
+strategy_labels <- function(pars, model) {
   if (length(pars) == 1) return("species 1")
   vals <- do.call(rbind, lapply(pars, function(s) unlist(s[vapply(s, is.numeric, TRUE)])))
   varies <- colnames(vals)[apply(vals, 2, function(z) length(unique(z)) > 1)]
-  model <- plant::model_size(p)$model
   table <- plant::parameter_table(model)
   traits <- intersect(varies, table$name[table$group == "trait"])
   given <- intersect(varies, table$name[table$group == "parameter"])
