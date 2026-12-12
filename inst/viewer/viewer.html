@@ -486,17 +486,25 @@ const bands = new Int8Array(nP);
 // profile is one texture, a row per frame, and each crown instance carries its
 // row (`aRow`: its stand's first row, plus the frame and the fraction to the
 // next). A crown reads the light at each vertex's height, foliage at each
-// cluster's centre. The stands of one run share one light grid.
+// cluster's centre. A linked landscape's stands come from different runs,
+// each with a light grid up to its own tallest tree, so every profile is read
+// onto one grid up to the tallest of all (for a mosaic, the stands' own).
 const lightN = S0.light.n, lightRows = stands.length * S0.nF;
 const lightBytes = new Uint8Array(lightRows * lightN);
-stands.forEach((st, k) => st.light.data.forEach((v, i) => {
-  lightBytes[k * S0.nF * lightN + i] = Math.round(Math.min(Math.max(v, 0), 1) * 255);
-}));
+stands.forEach((st, k) => {
+  const g = st.lightGrid, n = st.light.n, d = st.light.data, step = g[1] - g[0];
+  for (let f = 0; f < st.nF; f++) for (let i = 0; i < lightN; i++) {
+    const p = Math.min(Math.max((i / (lightN - 1) * hTop - g[0]) / step, 0), n - 1.000001);
+    const lo = Math.floor(p), r = p - lo;
+    const v = d[f * n + lo] * (1 - r) + d[f * n + lo + 1] * r;
+    lightBytes[(k * S0.nF + f) * lightN + i] = Math.round(Math.min(Math.max(v, 0), 1) * 255);
+  }
+});
 const lightTex = new THREE.DataTexture(lightBytes, lightN, lightRows, THREE.RedFormat, THREE.UnsignedByteType);
 lightTex.magFilter = lightTex.minFilter = THREE.LinearFilter;
 lightTex.needsUpdate = true;
 const shading = {
-  uLight: { value: lightTex }, uTop: { value: S0.lightGrid[lightN - 1] },
+  uLight: { value: lightTex }, uTop: { value: hTop },
   uN: { value: lightN }, uRows: { value: lightRows }, uShade: { value: 1 },
 };
 // A cluster's centre scales with the crown, the cluster by crown_scale alone,
