@@ -20,7 +20,7 @@ stand <- realise_stand(results, side = 20)
 write_viewer(stand, "stand.html", title = "Pioneer to successor")
 ```
 
-`stand.html` is self-contained and opens from disk; three.js loads from a CDN. It shows the stand from disturbance onwards, with a timeline, live stem density and basal area per hectare, and the model's light profile through the canopy. Trees can be coloured by species, the light reaching the crown, height, or any other state variable (growth and leaf area by default; see `colour_by` in `write_viewer()`).
+`stand.html` is self-contained and opens from disk; three.js loads from a CDN. It shows the stand from disturbance onwards, with a timeline, live stem density and basal area per hectare, and the model's light profile through the canopy. Each crown is drawn as clusters of foliage inside the model's crown outline, their heights following its leaf area, shaded by the light at their height. Trees can be coloured by species, the light reaching the crown, height, or any other state variable (growth and leaf area by default; see `colour_by` in `write_viewer()`).
 
 `stand_long(stand)` gives one row per living tree per frame, with every state variable plant reports or derives, for other renderers or analyses.
 

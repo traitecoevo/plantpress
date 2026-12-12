@@ -5,9 +5,11 @@
 #' CDN, so it needs a network connection), and can be emailed, embedded in a
 #' Quarto page or published.
 #'
-#' A landscape is drawn with level of detail: patches near the camera show
-#' every tree, and those further off only the taller trees, as low-detail
-#' crowns that cast no shadow.
+#' Each crown is drawn as clusters of foliage inside the model's crown outline,
+#' shaded by the stand's light at each cluster's height. A landscape is drawn
+#' with level of detail: patches near the camera show every tree, and those
+#' further off only the taller trees, as the crown's solid outline, casting no
+#' shadow.
 #'
 #' @param stand A `plantpress_stand` from [realise_stand()], or a
 #'   `plantpress_landscape` from [realise_landscape()].
@@ -99,10 +101,10 @@ splice <- function(text, token, value) {
 ## frame order. Per-row values are 16-bit integers spanning the variable's
 ## range: `size` (the model's size state, in its own units) and `stem_diameter`
 ## (m) always, and `crown_scale` (m) for a model with crowns
-## (`meta$has_crown`), whose species then carry the crown outline the viewer
-## turns into a solid of revolution. `colour` lists the extra variables
-## offered as colours. The light profile, over the model's size, is row-major,
-## one row per frame.
+## (`meta$has_crown`), whose species then carry the crown outline (`profile`)
+## and the foliage clusters inside it (`clusters`, from foliage_clusters()).
+## `colour` lists the extra variables offered as colours. The light profile,
+## over the model's size, is row-major, one row per frame.
 stand_bundle <- function(stand, colour_by = character(0)) {
   tr <- stand$trees
   r <- stand$rows
@@ -115,7 +117,10 @@ stand_bundle <- function(stand, colour_by = character(0)) {
     times = stand$times,
     species = lapply(seq_len(nrow(stand$species)), function(k) {
       out <- as.list(stand$species[k, ])
-      if (crowned) out$profile <- stand$crowns[[k]]$profile
+      if (crowned) {
+        out$profile <- stand$crowns[[k]]$profile
+        out$clusters <- stand$crowns[[k]]$clusters
+      }
       out
     }),
     ## I() keeps a stand of one tree as arrays under auto_unbox.

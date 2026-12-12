@@ -15,7 +15,10 @@
 #'
 #' Positions are **not** from the model, which is spatially implicit. They are a
 #' seeded visual device: best-candidate sampling on a torus, spacing larger
-#' trees by crown (or stem) size, so the patch tiles seamlessly.
+#' trees by crown (or stem) size, so the patch tiles seamlessly. So is the
+#' arrangement of foliage within a crown: renderers draw each crown as clusters
+#' inside the model's outline, whose heights follow its leaf area but whose
+#' places are drawn at random, once per species.
 #'
 #' @param x A `plant_run` recorded with `record = "steps"`, or the tidied run
 #'   `plant::tidy()` gives, run with density in birth date:
@@ -70,7 +73,7 @@ realise_stand <- function(x, side = 20, frames_per_year = 2, min_size = NULL,
     species <- data.frame(id = ids, label = species_labels(results$p))
     crowns <- NULL
     if (size$has_crown) {
-      crowns <- lapply(strategies, species_crown, control = results$control)
+      crowns <- species_crowns(strategies, results$control)
       species$eta_c <- vapply(crowns, `[[`, 0, "eta_c")
       widest <- vapply(crowns, `[[`, 0, "widest")
       trees$r_max <- rows$crown_scale[last] * widest[trees$species]

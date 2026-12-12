@@ -69,6 +69,51 @@ test_that("Blender's script draws each tree at the sizes stand_long() gives", {
   }
 })
 
+test_that("Blender's script puts each foliage cluster where the bundle says", {
+  skip_if_not_installed("plant")
+  skip_if_no_blender()
+  stand <- realise_stand(ff16_run(), side = 10)
+  bundle <- withr::local_tempfile(fileext = ".json")
+  dump <- withr::local_tempfile(fileext = ".csv")
+  write_stand_json(stand, bundle)
+  status <- system2(find_blender(), shQuote(c(
+    "-b", "--factory-startup", "--python", blender_script(), "--",
+    "--stand", bundle, "--dump-foliage", dump)), stdout = FALSE, stderr = FALSE)
+  expect_identical(status, 0L)
+  drawn <- utils::read.csv(dump)
+  ## From the bundle as written: tree j (0-based) is turned by j golden
+  ## angles; a cluster's centre is at (r cos a, r sin a) crown_scales from
+  ## the stem, turned with its tree, at u heights up, lowered so that the
+  ## cluster, FLAT of its width high, stays under the top.
+  b <- jsonlite::fromJSON(bundle, simplifyVector = TRUE)
+  cl <- lapply(jsonlite::fromJSON(bundle, simplifyVector = FALSE)$species,
+               function(sp) as.data.frame(lapply(sp$clusters, unlist)))
+  long <- stand_long(stand)
+  long$t <- long$frame - 1
+  rows <- merge(long[c("t", "tree", "species", "height", "crown_scale")],
+                data.frame(cluster = seq_len(nrow(cl[[1]]))))
+  cols <- cl[[1]][rows$cluster, ]
+  for (k in seq_along(cl)[-1]) {
+    cols[rows$species == k, ] <- cl[[k]][rows$cluster[rows$species == k], ]
+  }
+  theta <- (rows$tree - 1) * 2.39996
+  lx <- cols$r * cos(cols$a) * rows$crown_scale
+  ly <- cols$r * sin(cols$a) * rows$crown_scale
+  side <- b$meta$side
+  rows$x <- b$trees$x[rows$tree] - side / 2 + lx * cos(theta) - ly * sin(theta)
+  rows$y <- b$trees$y[rows$tree] - side / 2 + lx * sin(theta) + ly * cos(theta)
+  rows$z <- pmin(cols$u * rows$height,
+                 rows$height - 0.78 * cols$s * rows$crown_scale)
+  rows$size <- cols$s * rows$crown_scale
+  key <- function(d) paste(d$t, d$tree, d$cluster)
+  expect_setequal(key(drawn), key(rows))
+  m <- match(key(rows), key(drawn))
+  ## Within the 16-bit packing of the sizes and the bundle's four digits.
+  for (v in c("x", "y", "z", "size")) {
+    expect_lte(max(abs(drawn[[v]][m] - rows[[v]])), 2e-3)
+  }
+})
+
 test_that("Blender renders a still of each model", {
   skip_if_not_installed("plant")
   skip_if_no_blender()

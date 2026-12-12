@@ -385,14 +385,51 @@ const grounds = P.stand.map((_, i) => {
   return g;
 });
 
-// Crown: the species' crown profile (cross-section area proportional to leaf
-// area at that height) turned about the stem. Unit height, so instances scale
-// by (crown_scale, height, crown_scale). Distant patches draw a coarser copy.
+// Distant crowns: the species' crown outline (cross-section area proportional
+// to leaf area at that height) turned about the stem. Unit height, so
+// instances scale by (crown_scale, height, crown_scale).
 const lathe = (sp, every, segments) => {
   const { u, r } = sp.profile;
   const pts = u.map((v, i) => new THREE.Vector2(r[i], v))
     .filter((_, i) => i % every === 0 || i === u.length - 1);
   const g = new THREE.LatheGeometry(pts, segments);
+  g.computeVertexNormals();
+  return g;
+};
+// Near crowns: the species' foliage clusters, each an indexed icosahedron
+// (12 vertices, 20 faces) flattened a little and turned by its angle.
+// `position` is a vertex about its cluster's centre, in units of crown_scale;
+// `aCluster` is the centre (x and z in crown_scale, u in heights) and the
+// cluster's radius. The shader places them (foliageVertex) and shades them
+// flat, so vertices can be shared between faces.
+const FLAT = 0.78;
+const foliage = sp => {
+  const { u, r, a, s, tone } = sp.clusters, blob = new THREE.IcosahedronGeometry(1, 0);
+  const bp = blob.attributes.position, corners = [], keys = new Map(), faces = [];
+  for (let i = 0; i < bp.count; i++) {
+    const key = [bp.getX(i), bp.getY(i), bp.getZ(i)].map(x => x.toFixed(4)).join();
+    if (!keys.has(key)) { keys.set(key, corners.length); corners.push(new THREE.Vector3().fromBufferAttribute(bp, i)); }
+    faces.push(keys.get(key));
+  }
+  const nv = corners.length, n = u.length;
+  const pos = new Float32Array(n * nv * 3), cl = new Float32Array(n * nv * 4), tn = new Float32Array(n * nv);
+  const index = [];
+  const v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), size = new THREE.Vector3();
+  for (let c = 0; c < n; c++) {
+    for (let i = 0; i < nv; i++) {
+      v.copy(corners[i]).multiply(size.set(s[c], FLAT * s[c], s[c])).applyAxisAngle(up, -a[c]);
+      const o = c * nv + i;
+      pos.set([v.x, v.y, v.z], o * 3);
+      cl.set([r[c] * Math.cos(a[c]), u[c], r[c] * Math.sin(a[c]), s[c]], o * 4);
+      tn[o] = tone[c];
+    }
+    for (const f of faces) index.push(c * nv + f);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("aCluster", new THREE.BufferAttribute(cl, 4));
+  g.setAttribute("aTone", new THREE.BufferAttribute(tn, 1));
+  g.setIndex(index);
   g.computeVertexNormals();
   return g;
 };
@@ -411,13 +448,86 @@ const lodReach = [side * 3, side * 8];
 const lodShare = [0, 0.3, 0.5];
 const bands = new Int8Array(nP);
 
-const crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+// Crowns are shaded by the stand's light at each height: every stand's light
+// profile is one texture, a row per frame, and each crown instance carries its
+// row (`aRow`: its stand's first row, plus the frame and the fraction to the
+// next). A crown reads the light at each vertex's height, foliage at each
+// cluster's centre. The stands of one run share one light grid.
+const lightN = S0.light.n, lightRows = stands.length * S0.nF;
+const lightBytes = new Uint8Array(lightRows * lightN);
+stands.forEach((st, k) => st.light.data.forEach((v, i) => {
+  lightBytes[k * S0.nF * lightN + i] = Math.round(Math.min(Math.max(v, 0), 1) * 255);
+}));
+const lightTex = new THREE.DataTexture(lightBytes, lightN, lightRows, THREE.RedFormat, THREE.UnsignedByteType);
+lightTex.magFilter = lightTex.minFilter = THREE.LinearFilter;
+lightTex.needsUpdate = true;
+const shading = {
+  uLight: { value: lightTex }, uTop: { value: S0.lightGrid[lightN - 1] },
+  uN: { value: lightN }, uRows: { value: lightRows }, uShade: { value: 1 },
+};
+// A cluster's centre scales with the crown, the cluster by crown_scale alone,
+// so it stays round in a crown of any proportions; no cluster rises above the
+// tree's height.
+const foliageVertex = `
+  float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
+  float u = position.y;
+  #ifdef FOLIAGE
+    u = min(aCluster.y, 1.0 - ${FLAT} * aCluster.w * sx / sy);
+    transformed = vec3(aCluster.x, u, aCluster.z) + position * vec3(1.0, sx / sy, 1.0);
+  #endif`;
+function patchVertex(sh, shade) {
+  sh.vertexShader = `attribute float aRow;
+#ifdef FOLIAGE
+attribute vec4 aCluster;
+attribute float aTone;
+#endif
+uniform sampler2D uLight;
+uniform float uTop, uN, uRows, uShade;
+varying float vShade;
+` + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>" + foliageVertex + (shade ? `
+  float light = texture2D(uLight, vec2(clamp(u * sy / uTop, 0.0, 1.0) * (uN - 1.0) / uN + 0.5 / uN,
+                                       (aRow + 0.5) / uRows)).r;
+  float tone = 1.0;
+  #ifdef FOLIAGE
+    tone = aTone;
+  #endif
+  vShade = mix(1.0, (0.62 + 0.38 * light) * tone, uShade);` : ""));
+}
+function crownMaterial(isFoliage) {
+  const key = isFoliage ? "foliage" : "crown";
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: isFoliage });
+  if (isFoliage) m.defines = { FOLIAGE: "" };
+  m.customProgramCacheKey = () => key;
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, shading);
+    patchVertex(sh, true);
+    sh.fragmentShader = "varying float vShade;\n" + sh.fragmentShader.replace("#include <color_fragment>",
+      "#include <color_fragment>\n  diffuseColor.rgb *= vShade;");
+  };
+  if (isFoliage) {
+    // Shadows are cast from the clusters where the shader puts them.
+    const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    d.defines = { FOLIAGE: "" };
+    d.customProgramCacheKey = () => "foliage-depth";
+    d.onBeforeCompile = sh => patchVertex(sh, false);
+    m.userData.depth = d;
+  }
+  return m;
+}
+const crownMat = crownMaterial(false), foliageMat = crownMaterial(true);
+// Each crown instance's light row.
+const withRow = (geom, capacity) => {
+  const a = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
+  a.setUsage(THREE.DynamicDrawUsage);
+  return geom.setAttribute("aRow", a);
+};
 // Without crowns the stem discs carry the colour, so they start white too.
 const stemMat = new THREE.MeshLambertMaterial({ color: crowned ? 0x6b5440 : 0xffffff });
 const white = new THREE.Color(1, 1, 1);
 function instanced(geom, mat, capacity, near) {
   const m = new THREE.InstancedMesh(geom, mat, capacity);
   m.castShadow = near; m.receiveShadow = near; m.frustumCulled = false;
+  if (mat.userData.depth) m.customDepthMaterial = mat.userData.depth;
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   m.count = 0;
   scene.add(m);
@@ -429,7 +539,8 @@ const meshes = species.map((sp, k) => [0, 1, 2].map(b => {
   const near = b === NEAR;
   const cap = near ? Math.max(...stands.map(s => s.maxVisible)) : 256;
   const slot = {
-    crown: crowned ? instanced(near ? lathe(sp, 1, 12) : lathe(sp, 4, 6), crownMat, cap, near) : null,
+    crown: crowned ? instanced(withRow(near ? foliage(sp) : lathe(sp, 4, 6), cap),
+                               near ? foliageMat : crownMat, cap, near) : null,
     stem: instanced(crowned ? (near ? stemGeom : stemLow) : disc(near ? 16 : 8), stemMat, cap, near),
   };
   slot.key = crowned ? "crown" : "stem";
@@ -442,7 +553,10 @@ function room(slot, c) {
   for (const key of ["crown", "stem"]) {
     const old = slot[key];
     if (!old || c < old.instanceMatrix.count) continue;
-    const m = instanced(old.geometry, old.material, Math.max(c + 1, old.instanceMatrix.count * 2), old.castShadow);
+    const cap = Math.max(c + 1, old.instanceMatrix.count * 2);
+    const row = old.geometry.getAttribute("aRow");
+    if (row) withRow(old.geometry, cap).getAttribute("aRow").array.set(row.array);
+    const m = instanced(old.geometry, old.material, cap, old.castShadow);
     m.instanceMatrix.array.set(old.instanceMatrix.array);
     if (old.instanceColor) {
       m.setColorAt(0, white);
@@ -469,6 +583,7 @@ if (!isLand) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     if (!src) continue;
     const copy = new THREE.InstancedMesh(src.geometry, src.material, 1);
     copy.castShadow = copy.receiveShadow = true;
+    if (src.customDepthMaterial) copy.customDepthMaterial = src.customDepthMaterial;
     copy.frustumCulled = false;
     copy.userData = { slot: sl[NEAR], key };
     g.add(copy);
@@ -498,7 +613,11 @@ const speciesCol = SPECIES_COLOURS.map(c => new THREE.Color(c));
 
 let colourBy = "species";
 const mat4 = new THREE.Matrix4(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
-const quat = new THREE.Quaternion(), noTurn = new THREE.Quaternion(), axis = new THREE.Vector3();
+const quat = new THREE.Quaternion(), turn = new THREE.Quaternion(), axis = new THREE.Vector3();
+const upAxis = new THREE.Vector3(0, 1, 0);
+// Golden angle: turns each tree about its stem and spreads the directions
+// trees fall in.
+const GOLDEN = 2.39996;
 const col = new THREE.Color();
 
 // Patch i's trees at a stand age, into the instance slots of its band; a
@@ -534,16 +653,23 @@ function drawPatch(i, st, age, felling, used, stats) {
     place(i, T.x[j], T.y[j], pos);
     // A crowned tree falls when it dies; a stem disc shrinks away.
     if (!crowned && fall > 0) { grow *= 1 - fall; fall = 0; }
+    // A tree at zero scale draws nothing, and would divide by zero in
+    // foliageVertex.
+    if (!(grow > 0)) continue;
+    // Each tree is turned about its stem by a golden-angle step of its index,
+    // so the trees of a species differ.
+    turn.setFromAxisAngle(upAxis, -j * GOLDEN);
     if (fall > 0) {
-      const phi = j * 2.39996 + i;
+      const phi = j * GOLDEN + i;
       axis.set(Math.cos(phi), 0, Math.sin(phi));
-      quat.setFromAxisAngle(axis, fall * fall * Math.PI * 0.48);
-    } else quat.copy(noTurn);
+      quat.setFromAxisAngle(axis, fall * fall * Math.PI * 0.48).multiply(turn);
+    } else quat.copy(turn);
     const slot = meshes[k][band], c = used[k][band]++;
     room(slot, c);
     if (crowned) {
       scl.set(cs * grow, h * grow, cs * grow);
       slot.crown.setMatrixAt(c, mat4.compose(pos, quat, scl));
+      slot.crown.geometry.attributes.aRow.array[c] = P.stand[i] * S0.nF + f + w;
       scl.set(sd * grow, h * grow, sd * grow);
     } else {
       scl.set(sd * grow, DISC * grow, sd * grow);
@@ -552,10 +678,9 @@ function drawPatch(i, st, age, felling, used, stats) {
     // The light the tree sees: at its crown's centre, or at its own size.
     const zLight = crowned ? h * species[k].eta_c : h;
     if (colourBy === "species") {
-      // Crowns are shaded by the light they get; a stem map's discs, seen
-      // from above, keep their species' colour.
+      // Crowns are shaded by the light at each height (crownMaterial); a stem
+      // map's discs, seen from above, keep their species' colour.
       col.copy(speciesCol[k % speciesCol.length]);
-      if (crowned) col.multiplyScalar(0.62 + 0.38 * lightAt(st, f, w, zLight));
     } else if (colourBy === "light") {
       col.copy(ramp(RAMPS.light.stops, lightAt(st, f, w, zLight)));
     } else if (colourBy === "height") {
@@ -596,6 +721,7 @@ function update(tau) {
       if (!m) continue;
       m.count = used[k][b];
       m.instanceMatrix.needsUpdate = true;
+      if (key === "crown") m.geometry.attributes.aRow.needsUpdate = true;
     }
     slot[slot.key].instanceColor.needsUpdate = true;
   }));
@@ -762,7 +888,11 @@ for (const x of extras) {
   seg.append(label);
 }
 document.querySelectorAll('input[name="colour"]').forEach(el =>
-  el.addEventListener("change", () => { colourBy = el.value; showRamp(); dirty = true; }));
+  el.addEventListener("change", () => {
+    colourBy = el.value;
+    shading.uShade.value = colourBy === "species" ? 1 : 0;
+    showRamp(); dirty = true;
+  }));
 document.getElementById("tile").addEventListener("change", e => {
   tiles.visible = e.target.checked;
   fitShadow(side * (e.target.checked ? 1.8 : 0.8));

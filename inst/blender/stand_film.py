@@ -3,8 +3,9 @@
 Reads the bundle plantpress writes (`write_stand_json()`, the same data the
 three.js viewer embeds) and builds a scene of the stand: one point cloud per
 species, whose points carry each tree's position, scale, tilt and colour, and a
-geometry-nodes modifier that puts the species' crown (its profile turned about
-the stem) and a stem on every point. A frame-change handler refills the points
+geometry-nodes modifier that puts a stem on every point, and for a model with
+crowns a second point cloud per species, one point per foliage cluster of every
+tree, on which a cluster is put. A frame-change handler refills the points
 for the model time each film frame shows, so the same scene renders headless,
 or can be scrubbed in Blender's own window.
 
@@ -34,6 +35,7 @@ import math
 import os
 import sys
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -49,8 +51,11 @@ BACKDROP = "#e9ede6"
 BARK = "#6b5440"
 # Height of a stem disc (m), for a model with no height (K93).
 DISC = 0.05
-# Golden angle: spreads the directions trees fall in.
-FALL_PHI = 2.39996
+# Golden angle: spreads the directions trees fall in and turns each tree about
+# its stem, as the viewer does.
+GOLDEN = 2.39996
+# A foliage cluster's height over its width.
+FLAT = 0.78
 
 
 def parse_args(argv):
@@ -72,7 +77,7 @@ def parse_args(argv):
     p.add_argument("--engine", choices=["eevee", "cycles"], default="eevee")
     p.add_argument("--samples", type=int, default=32)
     p.add_argument("--colour", default="species",
-                   help="species (shaded by the light each crown gets), light, height, "
+                   help="species (each foliage cluster shaded by the light at its height), light, height, "
                    "or a column the bundle carries as a colour")
     p.add_argument("--orbit", type=float, default=60,
                    help="degrees the camera turns about the stand over the film")
@@ -83,6 +88,9 @@ def parse_args(argv):
                    help="rings of copies of the patch around it (0 for none); "
                    "positions were drawn on a torus, so copies join without a seam")
     p.add_argument("--no-label", action="store_true", help="leave out the year")
+    p.add_argument("--dump-foliage", metavar="CSV",
+                   help="write the centre and size of every foliage cluster at each "
+                   "whole model frame and quit (a check of where clusters are put)")
     p.add_argument("--dump", metavar="CSV",
                    help="write each tree's drawn size at every model frame and quit "
                    "(a check that this script reads the bundle as plantpress wrote it)")
@@ -209,11 +217,9 @@ def tree_colours(stand, st, k, by):
     sp = stand.species[k]
     z = st["size"] * sp["eta_c"] if stand.crowned else st["size"]
     if by == "species":
-        # Crowns are darkened by the light they get, as in the viewer; a stem
+        # Foliage is shaded cluster by cluster (Scene.fill_foliage()); a stem
         # map's discs, seen from above, keep their species' colour.
-        shade = 0.62 + 0.38 * stand.light_at(st["f"] + st["w"], z) if stand.crowned \
-            else np.ones(n)
-        return hex_rgb(SPECIES_COLOURS[k % len(SPECIES_COLOURS)])[None, :] * shade[:, None]
+        return np.repeat(hex_rgb(SPECIES_COLOURS[k % len(SPECIES_COLOURS)])[None, :], n, axis=0)
     if by == "light":
         return ramp(RAMP_LIGHT, stand.light_at(st["f"] + st["w"], z))
     if by == "height":
@@ -225,6 +231,75 @@ def tree_colours(stand, st, k, by):
         return ramp(RAMP_DIVERGING, u)
     u = (v - lo) / (hi - lo) if hi > lo else np.full(n, 0.5)
     return ramp(RAMP_SEQUENTIAL, u)
+
+
+# ---- rotations ----------------------------------------------------------------
+
+def turn_z(theta):
+    """Quaternions (w, x, y, z) turning by theta about the vertical."""
+    theta = np.asarray(theta, dtype=float)
+    z = np.zeros_like(theta)
+    return np.column_stack([np.cos(theta / 2), z, z, np.sin(theta / 2)])
+
+
+def quat_mul(a, b):
+    """Row-wise Hamilton products a b: b's turn, then a's."""
+    w1, x1, y1, z1 = a.T
+    w2, x2, y2, z2 = b.T
+    return np.column_stack([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+                            w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                            w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
+
+
+def quat_rotate(q, v):
+    """Each row of v turned by the unit quaternion in the same row of q."""
+    w, r = q[:, :1], q[:, 1:]
+    t = 2 * np.cross(r, v)
+    return v + w * t + np.cross(r, t)
+
+
+def tree_rotation(j, fall):
+    """Each tree's turn: about its stem by a golden-angle step of its index,
+    then, for a dying tree, toppling about a horizontal axis. The bundle's
+    plane is the viewer's mirrored, so each turn's sign is the opposite of the
+    viewer's."""
+    angle = -fall * fall * math.pi * 0.48
+    phi = j * GOLDEN
+    topple = np.column_stack([np.cos(angle / 2), np.cos(phi) * np.sin(angle / 2),
+                              np.sin(phi) * np.sin(angle / 2), np.zeros(len(j))])
+    return quat_mul(topple, turn_z(j * GOLDEN))
+
+
+def foliage_points(stand, st, k, quat, rgb, colour):
+    """Each foliage cluster of the trees in state st (of species k), as the
+    viewer's foliageVertex places them: a cluster's centre scales with the
+    crown, the cluster by crown_scale alone, and no cluster rises above the
+    tree's height. In species colour each is shaded by the light at its
+    centre; otherwise it takes its tree's colour. quat and rgb are the trees'
+    rotations and colours."""
+    cl = stand.species[k]["clusters"]
+    cu, cr, ca, cw, tone = (np.asarray(cl[v], dtype=float)
+                            for v in ("u", "r", "a", "s", "tone"))
+    grow = st["grow"]
+    cs, h = st["crown"] * grow, st["size"] * grow
+    seen = h > 0
+    j, quat, rgb, cs, h = st["tree"][seen], quat[seen], rgb[seen], cs[seen], h[seen]
+    n, m = len(j), len(cu)
+    u = np.minimum(cu[None, :], 1 - FLAT * cw[None, :] * (cs / h)[:, None])
+    local = np.stack([cr * np.cos(ca) * cs[:, None], cr * np.sin(ca) * cs[:, None],
+                      u * h[:, None]], axis=-1)
+    q = np.repeat(quat, m, axis=0)
+    centre = np.column_stack([np.repeat(stand.x[j], m), np.repeat(stand.y[j], m),
+                              np.zeros(n * m)]) + quat_rotate(q, local.reshape(-1, 3))
+    if colour == "species":
+        light = stand.light_at(st["f"] + st["w"], (u * h[:, None]).ravel())
+        col = np.repeat(rgb, m, axis=0) * ((0.62 + 0.38 * light) * np.tile(tone, n))[:, None]
+    else:
+        col = np.repeat(rgb, m, axis=0)
+    return {"tree": np.repeat(j, m), "cluster": np.tile(np.arange(m), n),
+            "centre": centre, "rotation": quat_mul(q, turn_z(np.tile(ca, n))),
+            "size": (cw[None, :] * cs[:, None]).ravel(), "colour": col}
 
 
 # ---- scene ------------------------------------------------------------------
@@ -245,22 +320,14 @@ def material(name, colour=None, attribute=None, roughness=0.8):
     return m
 
 
-def lathe(name, u, r, segments=16):
-    """A crown: the profile (relative radius r against relative height u)
-    turned about the z axis, unit height, base at the origin."""
-    u, r = np.asarray(u, float), np.asarray(r, float)
-    a = np.linspace(0, 2 * math.pi, segments, endpoint=False)
-    verts = [(ri * math.cos(t), ri * math.sin(t), ui) for ui, ri in zip(u, r) for t in a]
-    faces = []
-    for i in range(len(u) - 1):
-        for s in range(segments):
-            p, q = i * segments + s, i * segments + (s + 1) % segments
-            faces.append((p, q, q + segments, p + segments))
+def blob(name):
+    """A foliage cluster: an icosphere of 80 faces and unit radius, drawn
+    flat. The viewer draws the same clusters with 20 faces."""
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
     mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata(verts, [], faces)
-    mesh.validate()
-    for poly in mesh.polygons:
-        poly.use_smooth = True
+    bm.to_mesh(mesh)
+    bm.free()
     return mesh
 
 
@@ -342,24 +409,26 @@ class Scene:
         coloured = material("tree", attribute="colour")
         bark = material("bark", colour=hex_rgb(BARK))
         self.points = []
+        self.foliage = []
+
+        def cloud(name, parts_k):
+            obj = bpy.data.objects.new(name, bpy.data.meshes.new(name))
+            stand.objects.link(obj)
+            mod = obj.modifiers.new("instances", "NODES")
+            mod.node_group = instancer_tree(name, parts_k)
+            return obj
+
         for k, sp in enumerate(s.species):
             if s.crowned:
-                crown = template(f"crown {k + 1}",
-                                 lathe(f"crown {k + 1}", sp["profile"]["u"],
-                                       sp["profile"]["r"]), coloured, parts)
                 stem = template(f"stem {k + 1}", cylinder(f"stem {k + 1}", 0.5, 0.32, 7, False),
                                 bark, parts)
-                parts_k = [("crown", crown), ("stem", stem)]
+                self.points.append(cloud(f"species {k + 1}", [("stem", stem)]))
+                cluster = template(f"cluster {k + 1}", blob(f"cluster {k + 1}"), coloured, parts)
+                self.foliage.append(cloud(f"foliage {k + 1}", [("blob", cluster)]))
             else:
                 disc = template(f"disc {k + 1}", cylinder(f"disc {k + 1}", 0.5, 0.5, 24, True),
                                 coloured, parts)
-                parts_k = [("stem", disc)]
-            mesh = bpy.data.meshes.new(f"species {k + 1}")
-            obj = bpy.data.objects.new(f"species {k + 1}", mesh)
-            stand.objects.link(obj)
-            mod = obj.modifiers.new("trees", "NODES")
-            mod.node_group = instancer_tree(f"trees {k + 1}", parts_k)
-            self.points.append(obj)
+                self.points.append(cloud(f"species {k + 1}", [("stem", disc)]))
 
         # The patch's copies, which share its trees.
         for a in range(-self.args.tiles, self.args.tiles + 1):
@@ -513,7 +582,9 @@ class Scene:
         s = self.stand
         for k, obj in enumerate(self.points):
             st = s.state(t, k)
-            self.fill(obj.data, st, k)
+            rot, rgb = self.fill(obj.data, st, k)
+            if s.crowned:
+                self.fill_foliage(self.foliage[k].data, st, k, rot, rgb)
         if s.crowned:
             light = float(s.light_at(t, 0.0))
             col = ramp(RAMP_GROUND, [light])[0]
@@ -542,16 +613,10 @@ class Scene:
         mesh.vertices.add(n)
         co = np.column_stack([s.x[j], s.y[j], np.zeros(n)])
         mesh.vertices.foreach_set("co", co.ravel())
-        # A dying crowned tree topples about a horizontal axis.
-        angle = fall * fall * math.pi * 0.48
-        phi = j * FALL_PHI
-        quat = np.column_stack([np.cos(angle / 2), np.cos(phi) * np.sin(angle / 2),
-                                np.sin(phi) * np.sin(angle / 2), np.zeros(n)])
+        quat = tree_rotation(j, fall)
         self.attribute(mesh, "rotation", "QUATERNION", quat)
         sd, h = st["stem"] * grow, st["size"] * grow
         if s.crowned:
-            cs = st["crown"] * grow
-            self.attribute(mesh, "crown", "FLOAT_VECTOR", np.column_stack([cs, cs, h]))
             self.attribute(mesh, "stem", "FLOAT_VECTOR", np.column_stack([sd, sd, h]))
         else:
             self.attribute(mesh, "stem", "FLOAT_VECTOR",
@@ -559,6 +624,20 @@ class Scene:
         rgb = tree_colours(s, st, k, self.colour) if n else np.zeros((0, 3))
         self.attribute(mesh, "colour", "FLOAT_COLOR",
                        np.column_stack([rgb, np.ones(n)]) if n else np.zeros((0, 4)))
+        mesh.update()
+        return quat, rgb
+
+    def fill_foliage(self, mesh, st, k, quat, rgb):
+        """One point per foliage cluster of each tree (foliage_points())."""
+        p = foliage_points(self.stand, st, k, quat, rgb, self.colour)
+        n = len(p["size"])
+        mesh.clear_geometry()
+        mesh.vertices.add(n)
+        mesh.vertices.foreach_set("co", p["centre"].ravel())
+        self.attribute(mesh, "rotation", "QUATERNION", p["rotation"])
+        self.attribute(mesh, "blob", "FLOAT_VECTOR",
+                       np.column_stack([p["size"], p["size"], FLAT * p["size"]]))
+        self.attribute(mesh, "colour", "FLOAT_COLOR", np.column_stack([p["colour"], np.ones(n)]))
         mesh.update()
 
     @staticmethod
@@ -590,11 +669,32 @@ def dump(stand, path):
                         ",".join(f"{v:.9g}" for v in row[2:]) + "\n")
 
 
+def dump_foliage(stand, path):
+    """Every foliage cluster at each whole model frame, as the scene places
+    it. At a whole frame every tree drawn is standing whole."""
+    with open(path, "w") as f:
+        f.write("t,tree,cluster,x,y,z,size\n")
+        for t in range(stand.n_frames):
+            for k in range(len(stand.species)):
+                st = stand.state(float(t), k)
+                n = len(st["tree"])
+                p = foliage_points(stand, st, k, tree_rotation(st["tree"], st["fall"]),
+                                   np.zeros((n, 3)), "height")
+                for row in zip(p["tree"] + 1, p["cluster"] + 1, *p["centre"].T, p["size"]):
+                    f.write(f"{t},{int(row[0])},{int(row[1])}," +
+                            ",".join(f"{v:.9g}" for v in row[2:]) + "\n")
+
+
 def main():
     args = parse_args(sys.argv)
     stand = Stand(args.stand)
     if args.dump:
         dump(stand, args.dump)
+        return
+    if args.dump_foliage:
+        if not stand.crowned:
+            sys.exit("--dump-foliage: the stand has no crowns")
+        dump_foliage(stand, args.dump_foliage)
         return
     film = Scene(stand, args)
     frames = film.frames()
