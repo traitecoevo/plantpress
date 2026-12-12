@@ -50,7 +50,8 @@ h1 { margin: 0; font-family: var(--display); font-weight: 650; font-size: 1.15re
 .age span { color: var(--muted); }
 
 .side { position: absolute; top: max(16px, env(safe-area-inset-top, 0px));
-  right: max(16px, env(safe-area-inset-right, 0px)); width: 19rem; padding: 14px 16px; display: grid; gap: 14px; }
+  right: max(16px, env(safe-area-inset-right, 0px)); width: 19rem; padding: 14px 16px; display: grid; gap: 14px;
+  max-height: calc(100% - 32px); overflow-y: auto; }
 .side h2 { margin: 0 0 6px; font-size: 11px; font-family: var(--mono); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { text-align: right; white-space: nowrap; padding-left: 10px; font-weight: 400; font-size: 11px; color: var(--muted); padding: 0 0 4px; }
@@ -261,9 +262,11 @@ const hTop = Math.max(...stands.map(s => s.lightGrid[s.lightGrid.length - 1]));
 // Further variables offered as colours, from write_viewer(colour_by = ...). A
 // variable that crosses zero (net production in deep shade) gets a diverging
 // ramp centred on zero.
+// A stand with no trees packs an empty range at 0, which is left out.
 const extras = (bundles[0].colour || []).map((c, i) => {
-  const lo = Math.min(...bundles.map(b => b.colour[i].min));
-  const hi = Math.max(...bundles.map(b => b.colour[i].min + b.colour[i].scale * 65535));
+  const held = bundles.map(b => b.colour[i]).filter(x => x.data.length > 0);
+  const lo = held.length ? Math.min(...held.map(x => x.min)) : 0;
+  const hi = held.length ? Math.max(...held.map(x => x.min + x.scale * 65535)) : 0;
   const diverging = lo < 0 && hi > 0;
   return { key: `x${i}`, index: i, label: c.label, lo, hi, diverging,
            stops: diverging ? ["#8a5a2b", "#e9e4cf", "#2f7d4a"] : ["#2a3f5f", "#3f8f7a", "#dcd56a"] };
@@ -319,7 +322,7 @@ function place(i, x, y, out) {
 }
 
 document.getElementById("eyebrow").textContent = linked
-  ? `plant · ${M.model} · ${nP} linked patches`
+  ? `plant · ${M.model} · ${nP} linked patch${nP === 1 ? "" : "es"}`
   : mosaic ? `plant · ${M.model} · ${nRows} × ${nCols} patches of ${side} m`
   : `plant · ${M.model} · ${side} × ${side} m patch`;
 document.getElementById("legend-title").textContent = crowned
@@ -623,6 +626,7 @@ function nameSprite(text) {
 }
 const names = new THREE.Group();
 function drawNames() {
+  for (const sp of names.children) { sp.material.map.dispose(); sp.material.dispose(); }
   names.clear();
   for (let i = 0; i < nP; i++) {
     const sp = nameSprite(P.name[i]);

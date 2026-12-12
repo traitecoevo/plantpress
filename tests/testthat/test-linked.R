@@ -69,6 +69,9 @@ test_that("a species is the same wherever its strategy is identical", {
   data <- page_data(land)
   expect_true(data$meta$linked)
   expect_equal(lapply(data$stand_species, unlist), list(0:1, 1L, 2L))
+  ## A stand of one species keeps its mapping an array, which the viewer
+  ## indexes.
+  expect_true(all(vapply(data$stand_species, is.list, TRUE)))
   expect_identical(vapply(data$species, `[[`, "", "label"), land$species$label)
   expect_equal(unlist(data$species[[3]]$profile$r), land$crowns[[3]]$profile$r,
                tolerance = 1e-3)
@@ -76,6 +79,49 @@ test_that("a species is the same wherever its strategy is identical", {
   expect_equal(unlist(data$patches$area), c(0.6, 0.2, 0.2))
   expect_length(data$disturbances$patch, 0)
   expect_null(data$ages)
+})
+
+test_that("species match on their strategy, not birth rate or label", {
+  skip_if_not_installed("plant")
+  ## The same strategy seeded at two rates is one species; a different crown
+  ## shape (eta, a parameter, not a trait) with the same lma is another.
+  scenario <- function(eta, birth_rate) {
+    p <- plant::default_parameters("FF16", quiet = TRUE)
+    p$max_patch_lifetime <- 3
+    p <- plant::add_strategies(p, plant::trait_matrix(eta, "eta"),
+                               birth_rate = birth_rate)
+    plant::scenario(p, control = plant::control(node_density_coordinate = "birth_date"))
+  }
+  res <- plant::run(plant::landscape(list(a = scenario(12, 20), b = scenario(12, 5),
+                                          c = scenario(6, 20))),
+                    record = "steps")
+  land <- realise_landscape(res, side = 10, min_size = 0.5)
+  expect_equal(land$stand_species, list(1L, 1L, 2L))
+  expect_identical(land$species$label, c("eta = 12", "eta = 6"))
+  expect_false(identical(land$crowns[[1]]$profile, land$crowns[[2]]$profile))
+
+  ## Identical parameters drawn with another crown (as under another shading
+  ## model) are another species.
+  runs <- plant::tidy(res)
+  stands <- land$stands
+  expect_equal(landscape_species(runs, stands, "FF16")$stand_species, list(1L, 1L, 2L))
+  stands[[2]]$crowns[[1]]$profile$r <- stands[[2]]$crowns[[1]]$profile$r * 0.9
+  expect_equal(landscape_species(runs, stands, "FF16")$stand_species, list(1L, 2L, 3L))
+})
+
+test_that("a layout may order the patches as it likes", {
+  skip_if_not_installed("plant")
+  land <- realise_landscape(linked_run(), side = 10, min_size = 1,
+                            layout = matrix(c("flat", "ridge", "gully"), 1))
+  expect_identical(land$patches$name, c("ridge", "gully", "flat"))
+  expect_equal(land$patches$col, c(2, 3, 1))
+  expect_equal(land$patches$stand, 1:3)
+})
+
+test_that("patch areas are read as plant's run reads them", {
+  expect_equal(patch_areas(c(gully = 1, ridge = 3), c("ridge", "gully")), c(3, 1))
+  expect_equal(patch_areas(c(3, 1), c("ridge", "gully")), c(3, 1))
+  expect_equal(patch_areas(NULL, c("ridge", "gully")), c(1, 1))
 })
 
 test_that("a linked landscape checks what it is given", {
@@ -88,6 +134,10 @@ test_that("a linked landscape checks what it is given", {
                "a mosaic of one run")
   expect_error(realise_landscape(res, layout = c("ridge", "gully", "flat")),
                "character matrix")
+  expect_error(realise_landscape(res, layout = matrix(1:3, 1)), "character matrix")
+  expect_error(realise_landscape(res, layout = matrix(c("ridge", "gully", ""), 1)),
+               "character matrix")
+  expect_error(realise_landscape(res, layout = matrix(NA, 2, 2)), "missing: ridge")
   expect_error(realise_landscape(res, layout = matrix(c("ridge", "gully", "hill", "flat"), 2)),
                "unknown: hill")
   expect_error(realise_landscape(res, layout = matrix(c("ridge", "gully", "ridge", "flat"), 2)),

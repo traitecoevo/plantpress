@@ -155,6 +155,9 @@ test_that("each model's linked landscape realises and draws patch by patch", {
     data <- page_data(land)
     expect_identical(data$meta$has_crown, model != "K93")
     expect_length(data$species, nrow(land$species))
+    ## Only a crowned model's species carry crowns.
+    expect_identical(is.null(land$crowns), model == "K93")
+    expect_identical(is.null(data$species[[1]]$profile), model == "K93")
     expect_named(data$stands[[1]]$rows,
                  c("size", if (model != "K93") "crown_scale", "stem_diameter"))
   }

@@ -60,7 +60,8 @@
 #'   realisation each and as much again in the viewer's page.
 #'   Not for a linked landscape, which realises one stand per patch.
 #' @param seed Random seed for the patches' ages, disturbances and
-#'   arrangements. The caller's random state is left untouched.
+#'   arrangements, and for the stands (the `i`th from `seed + i`). The
+#'   caller's random state is left untouched.
 #' @param layout For a linked landscape, where its patches lie: a character
 #'   matrix of the patches' names, as [plant::lattice_flows()] takes, with `NA`
 #'   for an empty cell, naming every patch once. By default, one row in the
@@ -162,7 +163,7 @@ realise_linked <- function(x, layout, side, frames_per_year, min_size, lad,
          call. = FALSE)
   }
   layout <- landscape_layout(layout, names)
-  area <- x$landscape$area[names]
+  area <- patch_areas(x$landscape$area, names)
   sides <- side * sqrt(area / max(area))
   stands <- lapply(seq_along(runs), function(i) {
     realise_stand(runs[[i]], side = sides[[i]], frames_per_year = frames_per_year,
@@ -172,7 +173,7 @@ realise_linked <- function(x, layout, side, frames_per_year, min_size, lad,
   cell <- match(names, layout) - 1L
   n <- length(names)
   tab <- data.frame(patch = seq_len(n), name = names,
-                    area = unname(area / sum(area)), stand = seq_len(n),
+                    area = area / sum(area), stand = seq_len(n),
                     row = cell %% nrow(layout) + 1L,
                     col = cell %/% nrow(layout) + 1L,
                     shift_x = 0, shift_y = 0, turn = 0L, mirror = FALSE, age = 0)
@@ -182,6 +183,15 @@ realise_linked <- function(x, layout, side, frames_per_year, min_size, lad,
                            cols = ncol(layout),
                            years = max(stands[[1]]$times),
                            n_stands = n, linked = TRUE))
+}
+
+## The patches' areas in their order. plant's landscape() names them, but a
+## landscape edited before its run may hold none (equal patches) or unnamed
+## ones (in the patches' order), as plant's run() reads them.
+patch_areas <- function(area, names) {
+  if (is.null(area)) area <- rep(1, length(names))
+  if (is.null(names(area))) names(area) <- names
+  unname(area[names])
 }
 
 ## Where a linked landscape's patches lie: a matrix of their names with NA for
@@ -209,26 +219,34 @@ landscape_layout <- function(layout, names) {
 }
 
 ## The landscape's species: the union of its patches' strategies, the same
-## species wherever a strategy is identical, labelled by what varies across
-## them all, each with the crown and eta_c of the first stand holding it.
+## species wherever a strategy is identical and drawn with the same crown,
+## labelled by what varies across them all, each with the crown and eta_c of
+## the first stand holding it. A crown also follows the run's control (its
+## shading model), so identical parameters under two shading models are two
+## species; the crown's outline and eta_c are compared, not anything a stand
+## draws at random.
 landscape_species <- function(runs, stands, model) {
   pars <- unlist(lapply(runs, function(r) lapply(r$p$strategies, `[[`, "pars")),
                  recursive = FALSE, use.names = FALSE)
   owner <- rep(seq_along(runs), vapply(runs, function(r) length(r$p$strategies), 0L))
   local <- sequence(vapply(runs, function(r) length(r$p$strategies), 0L))
-  unique_pars <- list()
+  drawn <- lapply(seq_along(pars), function(i) {
+    crown <- stands[[owner[i]]]$crowns[[local[i]]]
+    list(pars[[i]], crown$profile, crown$eta_c)
+  })
+  seen <- list()
   key <- integer(length(pars))
   for (i in seq_along(pars)) {
-    k <- Position(function(u) identical(u, pars[[i]]), unique_pars)
+    k <- Position(function(u) identical(u, drawn[[i]]), seen)
     if (is.na(k)) {
-      unique_pars[[length(unique_pars) + 1L]] <- pars[[i]]
-      k <- length(unique_pars)
+      seen[[length(seen) + 1L]] <- drawn[[i]]
+      k <- length(seen)
     }
     key[i] <- k
   }
-  first <- match(seq_along(unique_pars), key)
-  species <- data.frame(id = seq_along(unique_pars),
-                        label = strategy_labels(unique_pars, model))
+  first <- match(seq_along(seen), key)
+  species <- data.frame(id = seq_along(seen),
+                        label = strategy_labels(pars[first], model))
   crowns <- NULL
   if (!is.null(stands[[1]]$crowns)) {
     crowns <- lapply(first, function(i) stands[[owner[i]]]$crowns[[local[i]]])

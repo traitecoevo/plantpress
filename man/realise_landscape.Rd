@@ -49,7 +49,8 @@ realisation each and as much again in the viewer's page.
 Not for a linked landscape, which realises one stand per patch.}
 
 \item{seed}{Random seed for the patches' ages, disturbances and
-arrangements. The caller's random state is left untouched.}
+arrangements, and for the stands (the \code{i}th from \code{seed + i}). The
+caller's random state is left untouched.}
 
 \item{layout}{For a linked landscape, where its patches lie: a character
 matrix of the patches' names, as \code{\link[plant:lattice_flows]{plant::lattice_flows()}} takes, with \code{NA}
