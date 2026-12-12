@@ -2,7 +2,7 @@
 ## plant::canopy_profile(); only its size at a given leaf area density is
 ## decided here.
 
-## The crown is drawn as a solid of revolution whose horizontal cross-section
+## The crown's outline is a solid of revolution whose horizontal cross-section
 ## at height z holds the plant's leaf area at that height, q(z, H), at a fixed
 ## leaf area per crown volume `lad`. With q the density in relative height u =
 ## z / H, which integrates to one over the crown, its radius at u is
@@ -12,13 +12,22 @@ crown_scale <- function(area_leaf, height, lad = 1) {
   sqrt(area_leaf / (pi * lad * height))
 }
 
+## Each species' crown, for a run's strategies. The foliage is drawn under a
+## seed of its own, so it depends on the species alone: every stand of a
+## landscape carries the same clusters, and a stand's own random numbers (its
+## sample and positions) are untouched.
+species_crowns <- function(strategies, control = NULL) {
+  with_seed(FOLIAGE_SEED, lapply(strategies, species_crown, control = control))
+}
+FOLIAGE_SEED <- 1L
+
 ## A species' crown, from the model: its outline as relative radius against u,
 ## drawn down to the height that holds 95% of the leaf area (below it the
 ## profile is a long, near-empty tail that reads as a funnel); its widest
 ## relative radius; eta_c, the leaf-area-weighted mean of u in the Yokozawa
 ## profile; and the foliage clusters drawn inside it (foliage_clusters()).
 ## `control` is the run's, which sets the shading model. Draws random numbers
-## for the clusters, so call it under the stand's seed.
+## for the clusters; species_crowns() seeds them.
 species_crown <- function(strategy, control = NULL, n = 33, clusters = 24) {
   fine <- plant::canopy_profile(strategy, seq(0, 1, by = 0.0005), control)
   p <- fine$profile

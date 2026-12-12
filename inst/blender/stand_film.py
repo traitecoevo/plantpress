@@ -88,6 +88,9 @@ def parse_args(argv):
                    help="rings of copies of the patch around it (0 for none); "
                    "positions were drawn on a torus, so copies join without a seam")
     p.add_argument("--no-label", action="store_true", help="leave out the year")
+    p.add_argument("--dump-foliage", metavar="CSV",
+                   help="write the centre and size of every foliage cluster at each "
+                   "whole model frame and quit (a check of where clusters are put)")
     p.add_argument("--dump", metavar="CSV",
                    help="write each tree's drawn size at every model frame and quit "
                    "(a check that this script reads the bundle as plantpress wrote it)")
@@ -256,6 +259,49 @@ def quat_rotate(q, v):
     return v + w * t + np.cross(r, t)
 
 
+def tree_rotation(j, fall):
+    """Each tree's turn: about its stem by a golden-angle step of its index,
+    then, for a dying tree, toppling about a horizontal axis. The bundle's
+    plane is the viewer's mirrored, so each turn's sign is the opposite of the
+    viewer's."""
+    angle = -fall * fall * math.pi * 0.48
+    phi = j * GOLDEN
+    topple = np.column_stack([np.cos(angle / 2), np.cos(phi) * np.sin(angle / 2),
+                              np.sin(phi) * np.sin(angle / 2), np.zeros(len(j))])
+    return quat_mul(topple, turn_z(j * GOLDEN))
+
+
+def foliage_points(stand, st, k, quat, rgb, colour):
+    """Each foliage cluster of the trees in state st (of species k), as the
+    viewer's foliageVertex places them: a cluster's centre scales with the
+    crown, the cluster by crown_scale alone, and no cluster rises above the
+    tree's height. In species colour each is shaded by the light at its
+    centre; otherwise it takes its tree's colour. quat and rgb are the trees'
+    rotations and colours."""
+    cl = stand.species[k]["clusters"]
+    cu, cr, ca, cw, tone = (np.asarray(cl[v], dtype=float)
+                            for v in ("u", "r", "a", "s", "tone"))
+    grow = st["grow"]
+    cs, h = st["crown"] * grow, st["size"] * grow
+    seen = h > 0
+    j, quat, rgb, cs, h = st["tree"][seen], quat[seen], rgb[seen], cs[seen], h[seen]
+    n, m = len(j), len(cu)
+    u = np.minimum(cu[None, :], 1 - FLAT * cw[None, :] * (cs / h)[:, None])
+    local = np.stack([cr * np.cos(ca) * cs[:, None], cr * np.sin(ca) * cs[:, None],
+                      u * h[:, None]], axis=-1)
+    q = np.repeat(quat, m, axis=0)
+    centre = np.column_stack([np.repeat(stand.x[j], m), np.repeat(stand.y[j], m),
+                              np.zeros(n * m)]) + quat_rotate(q, local.reshape(-1, 3))
+    if colour == "species":
+        light = stand.light_at(st["f"] + st["w"], (u * h[:, None]).ravel())
+        col = np.repeat(rgb, m, axis=0) * ((0.62 + 0.38 * light) * np.tile(tone, n))[:, None]
+    else:
+        col = np.repeat(rgb, m, axis=0)
+    return {"tree": np.repeat(j, m), "cluster": np.tile(np.arange(m), n),
+            "centre": centre, "rotation": quat_mul(q, turn_z(np.tile(ca, n))),
+            "size": (cw[None, :] * cs[:, None]).ravel(), "colour": col}
+
+
 # ---- scene ------------------------------------------------------------------
 
 def material(name, colour=None, attribute=None, roughness=0.8):
@@ -275,8 +321,8 @@ def material(name, colour=None, attribute=None, roughness=0.8):
 
 
 def blob(name):
-    """A foliage cluster: an icosphere of 80 faces and unit radius, as the
-    viewer's, drawn flat."""
+    """A foliage cluster: an icosphere of 80 faces and unit radius, drawn
+    flat. The viewer draws the same clusters with 20 faces."""
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
     mesh = bpy.data.meshes.new(name)
@@ -567,13 +613,7 @@ class Scene:
         mesh.vertices.add(n)
         co = np.column_stack([s.x[j], s.y[j], np.zeros(n)])
         mesh.vertices.foreach_set("co", co.ravel())
-        # Each tree is turned about its stem by a golden-angle step of its
-        # index, and a dying crowned tree topples about a horizontal axis.
-        angle = fall * fall * math.pi * 0.48
-        phi = j * GOLDEN
-        topple = np.column_stack([np.cos(angle / 2), np.cos(phi) * np.sin(angle / 2),
-                                  np.sin(phi) * np.sin(angle / 2), np.zeros(n)])
-        quat = quat_mul(topple, turn_z(j * GOLDEN))
+        quat = tree_rotation(j, fall)
         self.attribute(mesh, "rotation", "QUATERNION", quat)
         sd, h = st["stem"] * grow, st["size"] * grow
         if s.crowned:
@@ -588,37 +628,16 @@ class Scene:
         return quat, rgb
 
     def fill_foliage(self, mesh, st, k, quat, rgb):
-        """One point per cluster of each tree. A cluster's centre scales with
-        the crown, the cluster by crown_scale alone, and no cluster rises above
-        the tree's height; in species colour each is shaded by the light at
-        its centre."""
-        s = self.stand
-        cl = s.species[k]["clusters"]
-        cu, cr, ca, cw, tone = (np.asarray(cl[v], dtype=float)
-                                for v in ("u", "r", "a", "s", "tone"))
-        grow = st["grow"]
-        cs, h = st["crown"] * grow, st["size"] * grow
-        seen = h > 0
-        j, quat, rgb, cs, h = st["tree"][seen], quat[seen], rgb[seen], cs[seen], h[seen]
-        n, m = len(j), len(cu)
-        u = np.minimum(cu[None, :], 1 - FLAT * cw[None, :] * (cs / h)[:, None])
-        local = np.stack([cr * np.cos(ca) * cs[:, None], cr * np.sin(ca) * cs[:, None],
-                          u * h[:, None]], axis=-1)
-        q = np.repeat(quat, m, axis=0)
-        centre = np.column_stack([np.repeat(s.x[j], m), np.repeat(s.y[j], m), np.zeros(n * m)]) \
-            + quat_rotate(q, local.reshape(-1, 3))
-        size = (cw[None, :] * cs[:, None]).ravel()
-        if self.colour == "species":
-            light = s.light_at(st["f"] + st["w"], (u * h[:, None]).ravel())
-            col = np.repeat(rgb, m, axis=0) * ((0.62 + 0.38 * light) * np.tile(tone, n))[:, None]
-        else:
-            col = np.repeat(rgb, m, axis=0)
+        """One point per foliage cluster of each tree (foliage_points())."""
+        p = foliage_points(self.stand, st, k, quat, rgb, self.colour)
+        n = len(p["size"])
         mesh.clear_geometry()
-        mesh.vertices.add(n * m)
-        mesh.vertices.foreach_set("co", centre.ravel())
-        self.attribute(mesh, "rotation", "QUATERNION", quat_mul(q, turn_z(np.tile(ca, n))))
-        self.attribute(mesh, "blob", "FLOAT_VECTOR", np.column_stack([size, size, FLAT * size]))
-        self.attribute(mesh, "colour", "FLOAT_COLOR", np.column_stack([col, np.ones(n * m)]))
+        mesh.vertices.add(n)
+        mesh.vertices.foreach_set("co", p["centre"].ravel())
+        self.attribute(mesh, "rotation", "QUATERNION", p["rotation"])
+        self.attribute(mesh, "blob", "FLOAT_VECTOR",
+                       np.column_stack([p["size"], p["size"], FLAT * p["size"]]))
+        self.attribute(mesh, "colour", "FLOAT_COLOR", np.column_stack([p["colour"], np.ones(n)]))
         mesh.update()
 
     @staticmethod
@@ -650,11 +669,32 @@ def dump(stand, path):
                         ",".join(f"{v:.9g}" for v in row[2:]) + "\n")
 
 
+def dump_foliage(stand, path):
+    """Every foliage cluster at each whole model frame, as the scene places
+    it. At a whole frame every tree drawn is standing whole."""
+    with open(path, "w") as f:
+        f.write("t,tree,cluster,x,y,z,size\n")
+        for t in range(stand.n_frames):
+            for k in range(len(stand.species)):
+                st = stand.state(float(t), k)
+                n = len(st["tree"])
+                p = foliage_points(stand, st, k, tree_rotation(st["tree"], st["fall"]),
+                                   np.zeros((n, 3)), "height")
+                for row in zip(p["tree"] + 1, p["cluster"] + 1, *p["centre"].T, p["size"]):
+                    f.write(f"{t},{int(row[0])},{int(row[1])}," +
+                            ",".join(f"{v:.9g}" for v in row[2:]) + "\n")
+
+
 def main():
     args = parse_args(sys.argv)
     stand = Stand(args.stand)
     if args.dump:
         dump(stand, args.dump)
+        return
+    if args.dump_foliage:
+        if not stand.crowned:
+            sys.exit("--dump-foliage: the stand has no crowns")
+        dump_foliage(stand, args.dump_foliage)
         return
     film = Scene(stand, args)
     frames = film.frames()

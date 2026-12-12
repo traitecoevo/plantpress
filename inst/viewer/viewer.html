@@ -385,9 +385,9 @@ const grounds = P.stand.map((_, i) => {
   return g;
 });
 
-// Crown: the species' crown profile (cross-section area proportional to leaf
-// area at that height) turned about the stem. Unit height, so instances scale
-// by (crown_scale, height, crown_scale). Distant patches draw a coarser copy.
+// Distant crowns: the species' crown outline (cross-section area proportional
+// to leaf area at that height) turned about the stem. Unit height, so
+// instances scale by (crown_scale, height, crown_scale).
 const lathe = (sp, every, segments) => {
   const { u, r } = sp.profile;
   const pts = u.map((v, i) => new THREE.Vector2(r[i], v))
@@ -396,28 +396,40 @@ const lathe = (sp, every, segments) => {
   g.computeVertexNormals();
   return g;
 };
-// Foliage: the species' clusters, each an icosahedron of 20 faces (480
-// triangles a crown, fewer than the solid outline's), flattened a little and
-// turned by its angle. `position` is a vertex about its cluster's centre, in
-// units of crown_scale; `aCluster` is the centre (x and z in crown_scale, u in
-// heights) and the cluster's radius. The shader places them (foliageVertex).
+// Near crowns: the species' foliage clusters, each an indexed icosahedron
+// (12 vertices, 20 faces) flattened a little and turned by its angle.
+// `position` is a vertex about its cluster's centre, in units of crown_scale;
+// `aCluster` is the centre (x and z in crown_scale, u in heights) and the
+// cluster's radius. The shader places them (foliageVertex) and shades them
+// flat, so vertices can be shared between faces.
 const FLAT = 0.78;
 const foliage = sp => {
   const { u, r, a, s, tone } = sp.clusters, blob = new THREE.IcosahedronGeometry(1, 0);
-  const bp = blob.attributes.position, nv = bp.count, n = u.length;
+  const bp = blob.attributes.position, corners = [], keys = new Map(), faces = [];
+  for (let i = 0; i < bp.count; i++) {
+    const key = [bp.getX(i), bp.getY(i), bp.getZ(i)].map(x => x.toFixed(4)).join();
+    if (!keys.has(key)) { keys.set(key, corners.length); corners.push(new THREE.Vector3().fromBufferAttribute(bp, i)); }
+    faces.push(keys.get(key));
+  }
+  const nv = corners.length, n = u.length;
   const pos = new Float32Array(n * nv * 3), cl = new Float32Array(n * nv * 4), tn = new Float32Array(n * nv);
+  const index = [];
   const v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), size = new THREE.Vector3();
-  for (let c = 0; c < n; c++) for (let i = 0; i < nv; i++) {
-    v.fromBufferAttribute(bp, i).multiply(size.set(s[c], FLAT * s[c], s[c])).applyAxisAngle(up, -a[c]);
-    const o = c * nv + i;
-    pos.set([v.x, v.y, v.z], o * 3);
-    cl.set([r[c] * Math.cos(a[c]), u[c], r[c] * Math.sin(a[c]), s[c]], o * 4);
-    tn[o] = tone[c];
+  for (let c = 0; c < n; c++) {
+    for (let i = 0; i < nv; i++) {
+      v.copy(corners[i]).multiply(size.set(s[c], FLAT * s[c], s[c])).applyAxisAngle(up, -a[c]);
+      const o = c * nv + i;
+      pos.set([v.x, v.y, v.z], o * 3);
+      cl.set([r[c] * Math.cos(a[c]), u[c], r[c] * Math.sin(a[c]), s[c]], o * 4);
+      tn[o] = tone[c];
+    }
+    for (const f of faces) index.push(c * nv + f);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setAttribute("aCluster", new THREE.BufferAttribute(cl, 4));
   g.setAttribute("aTone", new THREE.BufferAttribute(tn, 1));
+  g.setIndex(index);
   g.computeVertexNormals();
   return g;
 };
@@ -603,6 +615,9 @@ let colourBy = "species";
 const mat4 = new THREE.Matrix4(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
 const quat = new THREE.Quaternion(), turn = new THREE.Quaternion(), axis = new THREE.Vector3();
 const upAxis = new THREE.Vector3(0, 1, 0);
+// Golden angle: turns each tree about its stem and spreads the directions
+// trees fall in.
+const GOLDEN = 2.39996;
 const col = new THREE.Color();
 
 // Patch i's trees at a stand age, into the instance slots of its band; a
@@ -638,11 +653,14 @@ function drawPatch(i, st, age, felling, used, stats) {
     place(i, T.x[j], T.y[j], pos);
     // A crowned tree falls when it dies; a stem disc shrinks away.
     if (!crowned && fall > 0) { grow *= 1 - fall; fall = 0; }
+    // A tree at zero scale draws nothing, and would divide by zero in
+    // foliageVertex.
+    if (!(grow > 0)) continue;
     // Each tree is turned about its stem by a golden-angle step of its index,
     // so the trees of a species differ.
-    turn.setFromAxisAngle(upAxis, -j * 2.39996);
+    turn.setFromAxisAngle(upAxis, -j * GOLDEN);
     if (fall > 0) {
-      const phi = j * 2.39996 + i;
+      const phi = j * GOLDEN + i;
       axis.set(Math.cos(phi), 0, Math.sin(phi));
       quat.setFromAxisAngle(axis, fall * fall * Math.PI * 0.48).multiply(turn);
     } else quat.copy(turn);

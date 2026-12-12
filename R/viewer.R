@@ -102,9 +102,9 @@ splice <- function(text, token, value) {
 ## range: `size` (the model's size state, in its own units) and `stem_diameter`
 ## (m) always, and `crown_scale` (m) for a model with crowns
 ## (`meta$has_crown`), whose species then carry the crown outline (`profile`)
-## and the foliage clusters inside it (`clusters`, from foliage_clusters()). `colour` lists the extra variables
-## offered as colours. The light profile, over the model's size, is row-major,
-## one row per frame.
+## and the foliage clusters inside it (`clusters`, from foliage_clusters()).
+## `colour` lists the extra variables offered as colours. The light profile,
+## over the model's size, is row-major, one row per frame.
 stand_bundle <- function(stand, colour_by = character(0)) {
   tr <- stand$trees
   r <- stand$rows

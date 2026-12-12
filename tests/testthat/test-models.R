@@ -38,10 +38,9 @@ test_that("a run's crowns take the shading model from its own control", {
                         shading_model = "flat-top-soft-box")
   stand <- realise_stand(run, side = 10, min_size = 1)
   s <- plant::tidy(run)$p$strategies[[1]]
-  soft <- species_crown(s, plant::control(shading_model = "flat-top-soft-box"))
-  expect_equal(stand$crowns[[1]]$profile, soft$profile)
-  expect_false(isTRUE(all.equal(stand$crowns[[1]]$profile,
-                                species_crown(s)$profile)))
+  soft <- species_crowns(list(s), plant::control(shading_model = "flat-top-soft-box"))
+  expect_equal(stand$crowns, soft)
+  expect_false(isTRUE(all.equal(stand$crowns, species_crowns(list(s)))))
 })
 
 test_that("a K93 plant_run realises as stems in its own units and draws", {

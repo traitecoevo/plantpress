@@ -42,7 +42,7 @@ test_that("tree sizes come from plant's own allometry", {
                     names(stand$rows)))
 })
 
-test_that("foliage clusters follow the leaf area and sit inside the crown", {
+test_that("foliage clusters follow the leaf area, their centres inside the outline", {
   skip_if_not_installed("plant")
   s <- plant::FF16_Model()
   crown <- withr::with_seed(3, species_crown(s, clusters = 40))
@@ -60,4 +60,13 @@ test_that("foliage clusters follow the leaf area and sit inside the crown", {
   expect_true(all(cl$a >= 0 & cl$a < 2 * pi))
   ## The stand's seed fixes them.
   expect_identical(withr::with_seed(3, species_crown(s, clusters = 40))$clusters, cl)
+})
+
+test_that("every stand of a species carries the same foliage", {
+  skip_if_not_installed("plant")
+  run <- ff16_run()
+  a <- realise_stand(run, side = 10, seed = 1)
+  b <- realise_stand(run, side = 10, seed = 2)
+  expect_false(identical(a$trees, b$trees))
+  expect_identical(a$crowns, b$crowns)
 })
