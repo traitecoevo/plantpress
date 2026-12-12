@@ -36,7 +36,7 @@ plot_size_distribution <- function(data_species, model = NULL,
   }
   d <- data_species[!is.na(data_species$density), ]
   d$relative_log_density <- relative_log_density(d$log_density)
-  d$species <- as.character(d$species)
+  d$species <- species_factor(d$species)
   plot <- ggplot2::ggplot(d, ggplot2::aes(
       x = .data$time, y = .data$height, colour = .data$species,
       group = interaction(.data$node, .data$species),
@@ -46,7 +46,7 @@ plot_size_distribution <- function(data_species, model = NULL,
     ggplot2::labs(x = "Time (years)", y = size_label(model), colour = "Species",
                   alpha = "Relative log density") +
     ggplot2::theme_classic()
-  if (by_species) {
+  if (by_species && nrow(d) > 0) {
     ## The panels name the species, so the colour needs no legend.
     plot <- plot +
       ggplot2::facet_wrap(ggplot2::vars(.data$species),
@@ -125,6 +125,7 @@ size_label <- function(model) {
 ## log density mapped onto [0, 1], with everything below e^-4 at 0. plant's
 ## own figure did the same.
 relative_log_density <- function(x, xmin = -4) {
+  if (length(x) == 0) return(x)
   x[x < xmin] <- xmin
   (x - xmin) / (max(x, na.rm = TRUE) - xmin)
 }
@@ -231,7 +232,7 @@ plot_by_size <- function(x, ages = NULL) {
                     "Fecundity~(offspring~yr^{-1})")
   keep <- d$time %in% closest_times(d$time, ages)
   long <- do.call(rbind, lapply(names(rates), function(v) {
-    data.frame(time = d$time[keep], species = as.character(d$species[keep]),
+    data.frame(time = d$time[keep], species = species_factor(d$species[keep]),
                node = d$node[keep], size = d$height[keep], rate = v,
                value = rates[[v]][keep])
   }))
@@ -285,8 +286,8 @@ plot_light_profile <- function(x, ages = NULL) {
 #'
 #' The 2D figures as a named list, each drawn only where the run carries what
 #' it reads: the water figure for a run that records soil water, for example.
-#' The stand report is built from this list. With more than three species, the size
-#' distribution draws each in a panel of its own.
+#' The stand report is built from this list. With more than three species
+#' present, the size distribution draws each in a panel of its own.
 #'
 #' @inheritParams plot_by_size
 #' @return A named list of ggplots and patchworks.
@@ -295,13 +296,27 @@ stand_figures <- function(x, ages = NULL) {
   res <- tidied_run(x)
   figures <- list(
     size_distribution = plot_size_distribution(
-      res, by_species = length(res$p$strategies) > 3),
+      res, by_species = length(drawn_species(res)) > 3),
     stand_totals = plot_stand_totals(res),
     by_size = plot_by_size(res, ages),
     light_profile = if (!is.null(res$env$light_availability$light_availability))
       plot_light_profile(res, ages),
     water = if (!is.null(res$env$soil_moist)) plot_water(res))
   figures[!vapply(figures, is.null, logical(1))]
+}
+
+## Species as a factor in their own order: numbered species (as plant tidies
+## them) by number, so species 10 follows 9 in legends and panels, not 1.
+species_factor <- function(x) {
+  if (is.factor(x)) return(x)
+  ids <- unique(as.character(x))
+  number <- suppressWarnings(as.numeric(ids))
+  factor(as.character(x), levels = if (anyNA(number)) sort(ids) else ids[order(number)])
+}
+
+## The species a run has any plants of: those the size distribution draws.
+drawn_species <- function(res) {
+  unique(res$species$species[!is.na(res$species$density)])
 }
 
 ## The collected times nearest to each requested age, or by default to a
@@ -343,7 +358,7 @@ sum_by_time <- function(value, time) {
 stand_panels <- function(res) {
   totals <- plant::integrate_over_size_distribution(
     plant::expand_state(res)$species)
-  totals$species <- as.character(totals$species)
+  totals$species <- species_factor(totals$species)
   by_species <- function(column, ylab, scale = 1) {
     if (is.null(totals[[column]])) return(NULL)
     d <- data.frame(time = totals$time, species = totals$species,

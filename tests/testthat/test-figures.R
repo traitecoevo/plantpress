@@ -23,14 +23,30 @@ test_that("the size distribution draws from a table or a run", {
 
 test_that("the size distribution can draw each species apart", {
   skip_if_not_installed("plant")
-  p <- built(plot_size_distribution(ff16_run(), by_species = TRUE))
+  res <- ff16_run()
+  for (x in list(res, res$species)) {
+    p <- built(plot_size_distribution(x, by_species = TRUE))
+    expect_identical(nrow(ggplot2::ggplot_build(p)$layout$layout), 2L)
+    expect_identical(p$guides$guides$colour, "none")
+  }
+  ## With no plants there is nothing to panel, and an empty figure draws.
+  built(plot_size_distribution(res$species[0, ], by_species = TRUE))
+  ## The report's choice: one panel for up to three species, one each above
+  ## that, three to a row.
+  three <- birth_date_run("FF16", plant::trait_matrix(c(0.06, 0.1, 0.2), "lma"), 3)
+  expect_false(inherits(stand_figures(three)$size_distribution$facet, "FacetWrap"))
+  p <- stand_figures(four_species_run())$size_distribution
+  expect_s3_class(p$facet, "FacetWrap")
   layout <- ggplot2::ggplot_build(p)$layout$layout
-  expect_identical(nrow(layout), 2L)
-  expect_identical(p$guides$guides$colour, "none")
-  ## The report's choice: one panel for a few species, one each for more.
-  four <- birth_date_run("FF16", plant::trait_matrix(c(0.06, 0.1, 0.15, 0.2), "lma"), 3)
-  expect_false(inherits(stand_figures(ff16_run())$size_distribution$facet, "FacetWrap"))
-  expect_s3_class(stand_figures(four)$size_distribution$facet, "FacetWrap")
+  expect_identical(c(max(layout$ROW), max(layout$COL)), c(2L, 3L))
+})
+
+test_that("species are ordered by number in legends and panels", {
+  expect_identical(levels(species_factor(c("10", "2", "1", "2"))), c("1", "2", "10"))
+  expect_identical(levels(species_factor(c(3, 1))), c("1", "3"))
+  expect_identical(levels(species_factor(c("pine", "elm"))), c("elm", "pine"))
+  given <- factor(c("b", "a"), levels = c("b", "a"))
+  expect_identical(species_factor(given), given)
 })
 
 test_that("the size distribution labels a model's own size", {
