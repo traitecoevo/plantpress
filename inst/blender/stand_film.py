@@ -77,7 +77,7 @@ def parse_args(argv):
     p.add_argument("--engine", choices=["eevee", "cycles"], default="eevee")
     p.add_argument("--samples", type=int, default=32)
     p.add_argument("--colour", default="species",
-                   help="species (shaded by the light each crown gets), light, height, "
+                   help="species (each foliage cluster shaded by the light at its height), light, height, "
                    "or a column the bundle carries as a colour")
     p.add_argument("--orbit", type=float, default=60,
                    help="degrees the camera turns about the stand over the film")

@@ -15,7 +15,10 @@
 #'
 #' Positions are **not** from the model, which is spatially implicit. They are a
 #' seeded visual device: best-candidate sampling on a torus, spacing larger
-#' trees by crown (or stem) size, so the patch tiles seamlessly.
+#' trees by crown (or stem) size, so the patch tiles seamlessly. So is the
+#' arrangement of foliage within a crown: renderers draw each crown as clusters
+#' inside the model's outline, whose heights follow its leaf area but whose
+#' places are drawn at random, under the stand's seed.
 #'
 #' @param x A `plant_run` recorded with `record = "steps"`, or the tidied run
 #'   `plant::tidy()` gives, run with density in birth date:

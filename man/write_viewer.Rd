@@ -36,7 +36,9 @@ CDN, so it needs a network connection), and can be emailed, embedded in a
 Quarto page or published.
 }
 \details{
-A landscape is drawn with level of detail: patches near the camera show
-every tree, and those further off only the taller trees, as low-detail
-crowns that cast no shadow.
+Each crown is drawn as clusters of foliage inside the model's crown outline,
+shaded by the stand's light at each cluster's height. A landscape is drawn
+with level of detail: patches near the camera show every tree, and those
+further off only the taller trees, as the crown's solid outline, casting no
+shadow.
 }
