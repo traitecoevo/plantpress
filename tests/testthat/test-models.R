@@ -1,15 +1,6 @@
 ## Every model realises and draws from the one core: FF16 and TF24 with their
 ## crowns, K93, whose size is stem diameter, with its stems alone.
 
-page_data <- function(stand) {
-  file <- withr::local_tempfile(fileext = ".html")
-  write_viewer(stand, file)
-  html <- paste(readLines(file), collapse = "\n")
-  json <- regmatches(html, regexpr('(?s)id="stand-data">.*?</script>', html, perl = TRUE))
-  jsonlite::fromJSON(sub("</script>$", "", sub('^id="stand-data">', "", json)),
-                     simplifyVector = FALSE)
-}
-
 test_that("an FF16 run realises with crowns and draws", {
   skip_if_not_installed("plant")
   stand <- realise_stand(ff16_run(), side = 10)
@@ -124,5 +115,24 @@ test_that("K93 counts follow plant's integral above the threshold", {
     expected <- ts$density[which.min(abs(ts$time - stand$times[f]))] * 900
     got <- sum(stand$rows$frame == f & stand$trees$species[stand$rows$tree] == s)
     expect_lte(abs(got - expected), max(0.1 * expected, 4 * sqrt(expected) + 2))
+  }
+})
+
+test_that("each model's run realises and draws as a landscape", {
+  skip_if_not_installed("plant")
+  ## FF16 and TF24 with crowns, K93 by its stems, through the one core.
+  runs <- list(FF16 = list(ff16_run(), 2), TF24 = list(tf24_run(), 1),
+               K93 = list(k93_run(), 3))
+  for (model in names(runs)) {
+    land <- realise_landscape(runs[[model]][[1]], patches = 2, side = 10,
+                              min_size = runs[[model]][[2]])
+    expect_identical(land$meta$model, model)
+    expect_equal(nrow(land$patches), 4)
+    expect_gt(nrow(land$stands[[1]]$trees), 0)
+    data <- page_data(land)
+    expect_identical(data$kind, "landscape")
+    expect_identical(data$meta$has_crown, model != "K93")
+    expect_named(data$stands[[1]]$rows,
+                 c("size", if (model != "K93") "crown_scale", "stem_diameter"))
   }
 })

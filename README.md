@@ -26,6 +26,15 @@ write_viewer(stand, "stand.html", title = "Pioneer to successor")
 
 FF16, TF24 and K93 runs can all be realised and drawn. K93's size is stem diameter and it has no height or crown, so its stand is drawn as a map of stems from above. `realise_stand()` takes a `plant_run` or its tidied list.
 
+## A landscape of patches
+
+```r
+landscape <- realise_landscape(results, patches = 5, side = 20)
+write_viewer(landscape, "landscape.html")
+```
+
+draws a mosaic of 5 × 5 patches from the same run, each at its own age since disturbance. The ages are drawn from the patch-age distribution the run records, and as the landscape is followed through time each patch is disturbed and regrows, with its next disturbance drawn from the same distribution, so the mix of ages holds steady. The page shows the patches' ages against the model's distribution. Every patch shows the same realised stand, arranged differently, unless `n_stands` asks for more. Distant patches draw only their taller trees, so a large mosaic stays quick to turn.
+
 ## Films in Blender
 
 ```r
@@ -55,7 +64,7 @@ stand_report(results, "stand-report.html", viewer = TRUE)
 
 writes one page: the run's inputs (the parameters that differ between its species or from the model's defaults, their birth rates, any numerical settings changed from plant's defaults, and the environment), then every figure `stand_figures()` draws, each with a short account of what it shows, and, with `viewer = TRUE`, the 3D stand. The page carries its own figures; only the embedded viewer fetches anything (three.js, from a CDN). It needs the [Quarto](https://quarto.org) CLI and the `quarto` package; `stand_figures()` gives the same figures without them.
 
-See [PLAN.md](PLAN.md) for what comes next: metapopulation landscapes, and stochastic runs drawn tree by tree.
+See [PLAN.md](PLAN.md) for what comes next: plant's linked landscapes drawn patch by patch, landscapes in Blender, and stochastic runs drawn tree by tree.
 
 ## Install
 

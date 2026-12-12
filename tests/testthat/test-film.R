@@ -36,7 +36,7 @@ test_that("the bundle file holds what the viewer embeds", {
   file <- withr::local_tempfile(fileext = ".json")
   write_stand_json(stand, file)
   expect_identical(paste(readLines(file), collapse = "\n"),
-                   as.character(stand_json(stand, colour_columns(stand))))
+                   as.character(bundle_json(stand, colour_columns(stand))))
   expect_error(write_stand_json(stand, file, colour_by = "no_such_column"),
                "Not in the stand")
 })

@@ -44,6 +44,10 @@ render_film <- function(stand, file, still = NULL, years = NULL, seconds = 20,
                         colour = "species", orbit = 60, tiles = 2,
                         label = TRUE, blender = NULL, quiet = TRUE) {
   engine <- match.arg(engine)
+  if (!inherits(stand, "plantpress_stand")) {
+    stop("render_film() draws a plantpress_stand, from realise_stand()",
+         call. = FALSE)
+  }
   if (grepl("#", basename(file), fixed = TRUE)) {
     stop("Give a folder for the frames, not a pattern: ", file, call. = FALSE)
   }

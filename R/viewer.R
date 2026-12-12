@@ -1,13 +1,19 @@
-#' Write a stand as an interactive 3D page
+#' Write a stand or a landscape as an interactive 3D page
 #'
-#' Writes one self-contained HTML file: the three.js stand viewer with the
-#' realised stand embedded. It opens straight from disk (three.js loads from a
+#' Writes one self-contained HTML file: the three.js viewer with the realised
+#' stand or landscape embedded. It opens straight from disk (three.js loads from a
 #' CDN, so it needs a network connection), and can be emailed, embedded in a
 #' Quarto page or published.
 #'
-#' @param stand A `plantpress_stand` from [realise_stand()].
+#' A landscape is drawn with level of detail: patches near the camera show
+#' every tree, and those further off only the taller trees, as low-detail
+#' crowns that cast no shadow.
+#'
+#' @param stand A `plantpress_stand` from [realise_stand()], or a
+#'   `plantpress_landscape` from [realise_landscape()].
 #' @param file Path of the HTML file to write.
-#' @param title Page title.
+#' @param title Page title. By default, "Stand through time" or "Landscape
+#'   through time".
 #' @param standalone Wrap the page in its own `<html>` document, so it opens
 #'   from disk. `FALSE` writes the bare fragment, for hosts that supply the
 #'   document (such as a claude.ai artifact).
@@ -19,14 +25,17 @@
 #'   model has them; K93 has neither.
 #' @return `file`, invisibly.
 #' @export
-write_viewer <- function(stand, file, title = "Stand through time",
-                         standalone = TRUE, colour_by = NULL) {
+write_viewer <- function(stand, file, title = NULL, standalone = TRUE,
+                         colour_by = NULL) {
+  if (is.null(title)) {
+    title <- if (is_landscape(stand)) "Landscape through time" else "Stand through time"
+  }
   colour_by <- colour_columns(stand, colour_by)
   template <- system.file("viewer", "viewer.html", package = "plantpress",
                           mustWork = TRUE)
   html <- paste(readLines(template, warn = FALSE), collapse = "\n")
   ## A "</" inside the data would close its <script> element.
-  json <- gsub("</", "<\\/", stand_json(stand, colour_by), fixed = TRUE)
+  json <- gsub("</", "<\\/", bundle_json(stand, colour_by), fixed = TRUE)
   html <- splice(html, "__STAND_TITLE__", title)
   html <- splice(html, "__STAND_DATA__", json)
   if (standalone) {
@@ -47,20 +56,23 @@ write_viewer <- function(stand, file, title = "Stand through time",
 #' times, the light profile, each species' crown outline, each tree's position
 #' and visible frames, and its drawn sizes at every frame as 16-bit integers
 #' spanning each variable's range (see [write_viewer()] for the size it
-#' reaches). [stand_long()] gives the same rows at full precision.
+#' reaches). [stand_long()] gives the same rows at full precision. A
+#' landscape's bundle holds each of its stands' bundles, with the patches, the
+#' disturbances and the run's patch-age density.
 #'
 #' @inheritParams write_viewer
 #' @param file Path of the JSON file to write.
 #' @return `file`, invisibly.
 #' @export
 write_stand_json <- function(stand, file, colour_by = NULL) {
-  writeLines(stand_json(stand, colour_columns(stand, colour_by)), file)
+  writeLines(bundle_json(stand, colour_columns(stand, colour_by)), file)
   invisible(file)
 }
 
 ## The state variables a renderer can colour trees by, named by their labels:
 ## by default growth and leaf area, where the model has them.
 colour_columns <- function(stand, colour_by = NULL) {
+  if (is_landscape(stand)) stand <- stand$stands[[1]]
   if (is.null(colour_by)) {
     colour_by <- c(Growth = "net_mass_production_dt", `Leaf area` = "area_leaf")
     colour_by <- colour_by[colour_by %in% names(stand$rows)]
@@ -91,7 +103,7 @@ splice <- function(text, token, value) {
 ## turns into a solid of revolution. `colour` lists the extra variables
 ## offered as colours. The light profile, over the model's size, is row-major,
 ## one row per frame.
-stand_json <- function(stand, colour_by = character(0)) {
+stand_bundle <- function(stand, colour_by = character(0)) {
   tr <- stand$trees
   r <- stand$rows
   n <- tabulate(r$tree, nrow(tr))
@@ -116,9 +128,17 @@ stand_json <- function(stand, colour_by = character(0)) {
         pack_u16(r[[colour_by[i]]]))
     }),
     light = stand$light)
-  jsonlite::toJSON(x, digits = I(4), na = "null", auto_unbox = TRUE,
+  x
+}
+
+## A stand's bundle, or a landscape's (landscape_bundle()), as JSON.
+bundle_json <- function(x, colour_by = character(0)) {
+  b <- if (is_landscape(x)) landscape_bundle(x, colour_by) else stand_bundle(x, colour_by)
+  jsonlite::toJSON(b, digits = I(4), na = "null", auto_unbox = TRUE,
                    matrix = "rowmajor")
 }
+
+is_landscape <- function(x) inherits(x, "plantpress_landscape")
 
 ## Values as 16-bit integers spanning their range (min + q * scale), base64.
 ## Net production, for one, is negative in deep shade. The JSON carries four

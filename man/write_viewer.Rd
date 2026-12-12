@@ -2,22 +2,18 @@
 % Please edit documentation in R/viewer.R
 \name{write_viewer}
 \alias{write_viewer}
-\title{Write a stand as an interactive 3D page}
+\title{Write a stand or a landscape as an interactive 3D page}
 \usage{
-write_viewer(
-  stand,
-  file,
-  title = "Stand through time",
-  standalone = TRUE,
-  colour_by = NULL
-)
+write_viewer(stand, file, title = NULL, standalone = TRUE, colour_by = NULL)
 }
 \arguments{
-\item{stand}{A \code{plantpress_stand} from \code{\link[=realise_stand]{realise_stand()}}.}
+\item{stand}{A \code{plantpress_stand} from \code{\link[=realise_stand]{realise_stand()}}, or a
+\code{plantpress_landscape} from \code{\link[=realise_landscape]{realise_landscape()}}.}
 
 \item{file}{Path of the HTML file to write.}
 
-\item{title}{Page title.}
+\item{title}{Page title. By default, "Stand through time" or "Landscape
+through time".}
 
 \item{standalone}{Wrap the page in its own \verb{<html>} document, so it opens
 from disk. \code{FALSE} writes the bare fragment, for hosts that supply the
@@ -34,8 +30,13 @@ model has them; K93 has neither.}
 \code{file}, invisibly.
 }
 \description{
-Writes one self-contained HTML file: the three.js stand viewer with the
-realised stand embedded. It opens straight from disk (three.js loads from a
+Writes one self-contained HTML file: the three.js viewer with the realised
+stand or landscape embedded. It opens straight from disk (three.js loads from a
 CDN, so it needs a network connection), and can be emailed, embedded in a
 Quarto page or published.
+}
+\details{
+A landscape is drawn with level of detail: patches near the camera show
+every tree, and those further off only the taller trees, as low-detail
+crowns that cast no shadow.
 }

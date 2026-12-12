@@ -1,15 +1,12 @@
 test_that("write_viewer embeds the stand in one page", {
   skip_if_not_installed("plant")
   stand <- realise_stand(ff16_run(), side = 10, min_size = 2)
-  file <- withr::local_tempfile(fileext = ".html")
-  write_viewer(stand, file, title = "Test stand")
-  html <- paste(readLines(file), collapse = "\n")
+  page <- viewer_page(stand, simplify = TRUE, title = "Test stand")
+  html <- page$html
+  data <- page$data
   expect_false(grepl("__STAND_", html, fixed = TRUE))
   expect_match(html, "<title>Test stand</title>", fixed = TRUE)
   expect_match(html, "<!doctype html>", fixed = TRUE)
-
-  json <- regmatches(html, regexpr('(?s)id="stand-data">.*?</script>', html, perl = TRUE))
-  data <- jsonlite::fromJSON(sub("</script>$", "", sub('^id="stand-data">', "", json)))
   expect_equal(length(data$times), length(stand$times))
   expect_equal(sum(data$trees$frames), nrow(stand$rows))
   expect_equal(data$colour$column, c("net_mass_production_dt", "area_leaf"))
@@ -26,6 +23,7 @@ test_that("write_viewer embeds the stand in one page", {
                p$scale * 0.5 * (1 + 1e-6))
   }
 
+  file <- withr::local_tempfile(fileext = ".html")
   expect_error(write_viewer(stand, file, colour_by = "no_such_column"), "Not in the stand")
   write_viewer(stand, file, standalone = FALSE)
   expect_false(grepl("<!doctype", paste(readLines(file), collapse = "\n"), fixed = TRUE))
@@ -36,7 +34,7 @@ test_that("a stand of one tree sends its trees as arrays", {
   stand <- realise_stand(ff16_run(), side = 10, min_size = 2)
   stand$trees <- stand$trees[1, ]
   stand$rows <- stand$rows[stand$rows$tree == 1, ]
-  json <- as.character(stand_json(stand))
+  json <- as.character(bundle_json(stand))
   for (v in c("species", "x", "y", "birth", "frames", "offset")) {
     expect_match(json, sprintf('"%s":[', v), fixed = TRUE)
   }
@@ -45,7 +43,7 @@ test_that("a stand of one tree sends its trees as arrays", {
 test_that("each tree's rows sit together from its offset, one per frame", {
   skip_if_not_installed("plant")
   stand <- realise_stand(ff16_run(), side = 10, min_size = 2)
-  data <- jsonlite::fromJSON(stand_json(stand))
+  data <- jsonlite::fromJSON(bundle_json(stand))
   tr <- data$trees
   for (j in c(1, 7, length(tr$frames))) {
     i <- tr$offset[j] + seq_len(tr$frames[j])

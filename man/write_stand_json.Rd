@@ -7,7 +7,8 @@
 write_stand_json(stand, file, colour_by = NULL)
 }
 \arguments{
-\item{stand}{A \code{plantpress_stand} from \code{\link[=realise_stand]{realise_stand()}}.}
+\item{stand}{A \code{plantpress_stand} from \code{\link[=realise_stand]{realise_stand()}}, or a
+\code{plantpress_landscape} from \code{\link[=realise_landscape]{realise_landscape()}}.}
 
 \item{file}{Path of the JSON file to write.}
 
@@ -27,5 +28,7 @@ renderers: \code{\link[=render_film]{render_film()}}'s Blender script reads it. 
 times, the light profile, each species' crown outline, each tree's position
 and visible frames, and its drawn sizes at every frame as 16-bit integers
 spanning each variable's range (see \code{\link[=write_viewer]{write_viewer()}} for the size it
-reaches). \code{\link[=stand_long]{stand_long()}} gives the same rows at full precision.
+reaches). \code{\link[=stand_long]{stand_long()}} gives the same rows at full precision. A
+landscape's bundle holds each of its stands' bundles, with the patches, the
+disturbances and the run's patch-age density.
 }
