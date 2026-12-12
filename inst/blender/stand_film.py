@@ -3,9 +3,10 @@
 Reads the bundle plantpress writes (`write_stand_json()`, the same data the
 three.js viewer embeds) and builds a scene of the stand: one point cloud per
 species, whose points carry each tree's position, scale, tilt and colour, and a
-geometry-nodes modifier that puts a stem on every point, and for a model with
-crowns a second point cloud per species, one point per foliage cluster of every
-tree, on which a cluster is put. A frame-change handler refills the points
+geometry-nodes modifier that puts a stem on every point. A model with crowns
+draws them as foliage (a second point cloud per species, one point per cluster
+of every tree, on which a cluster is put) or, with `--crowns solid`, as the
+species' crown outline on the tree's own point. A frame-change handler refills the points
 for the model time each film frame shows, so the same scene renders headless,
 or can be scrubbed in Blender's own window.
 
@@ -80,7 +81,7 @@ def parse_args(argv):
                    help="foliage clusters shaded by the light at their height, or the "
                    "solid crown outline shaded by the light at its centre")
     p.add_argument("--colour", default="species",
-                   help="species (each foliage cluster shaded by the light at its height), light, height, "
+                   help="species (darkened by the light, as --crowns says), light, height, "
                    "or a column the bundle carries as a colour")
     p.add_argument("--orbit", type=float, default=60,
                    help="degrees the camera turns about the stand over the film")
@@ -215,6 +216,12 @@ def ramp(stops, u):
     return s[i] * (1 - r) + s[i + 1] * r
 
 
+def shade_of(light):
+    """How much light darkens a crown in species colour, as the viewer's
+    shadeOf(): from 0.62 in full shade to 1 in full sun."""
+    return 0.62 + 0.38 * light
+
+
 def tree_colours(stand, st, k, by, solid=False):
     n = len(st["tree"])
     sp = stand.species[k]
@@ -223,7 +230,7 @@ def tree_colours(stand, st, k, by, solid=False):
         # Foliage is shaded cluster by cluster (foliage_points()), a solid
         # crown by the light at its centre; a stem map's discs, seen from
         # above, keep their species' colour.
-        shade = 0.62 + 0.38 * stand.light_at(st["f"] + st["w"], z) \
+        shade = shade_of(stand.light_at(st["f"] + st["w"], z)) \
             if stand.crowned and solid else np.ones(n)
         return hex_rgb(SPECIES_COLOURS[k % len(SPECIES_COLOURS)])[None, :] * shade[:, None]
     if by == "light":
@@ -300,7 +307,7 @@ def foliage_points(stand, st, k, quat, rgb, colour):
                               np.zeros(n * m)]) + quat_rotate(q, local.reshape(-1, 3))
     if colour == "species":
         light = stand.light_at(st["f"] + st["w"], (u * h[:, None]).ravel())
-        col = np.repeat(rgb, m, axis=0) * ((0.62 + 0.38 * light) * np.tile(tone, n))[:, None]
+        col = np.repeat(rgb, m, axis=0) * (shade_of(light) * np.tile(tone, n))[:, None]
     else:
         col = np.repeat(rgb, m, axis=0)
     return {"tree": np.repeat(j, m), "cluster": np.tile(np.arange(m), n),

@@ -43,9 +43,10 @@ write_viewer <- function(stand, file, title = NULL, standalone = TRUE,
   html <- paste(readLines(template, warn = FALSE), collapse = "\n")
   ## A "</" inside the data would close its <script> element.
   json <- gsub("</", "<\\/", bundle_json(stand, colour_by), fixed = TRUE)
+  ## Fixed tokens first, so a title or the data cannot hold one.
+  html <- splice(html, "__CROWNS__", crowns)
   html <- splice(html, "__STAND_TITLE__", title)
   html <- splice(html, "__STAND_DATA__", json)
-  html <- splice(html, "__CROWNS__", crowns)
   if (standalone) {
     html <- paste0("<!doctype html>\n<html lang=\"en\">\n<head>\n",
                    "<meta charset=\"utf-8\">\n",

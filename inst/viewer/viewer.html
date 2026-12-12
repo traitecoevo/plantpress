@@ -163,7 +163,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
       </select>
     </label>
     <div class="ctl">Colour
-      <div class="seg" role="radiogroup" aria-label="Colour trees by">
+      <div class="seg" role="radiogroup" id="colour-seg" aria-label="Colour trees by">
         <label><input type="radio" name="colour" id="col-species" value="species" checked><span>Species</span></label>
         <label><input type="radio" name="colour" id="col-light" value="light"><span>Light</span></label>
         <label><input type="radio" name="colour" id="col-height" value="height"><span id="col-height-label">Height</span></label>
@@ -425,9 +425,10 @@ const grounds = P.stand.map((_, i) => {
   return g;
 });
 
-// Distant crowns: the species' crown outline (cross-section area proportional
-// to leaf area at that height) turned about the stem. Unit height, so
-// instances scale by (crown_scale, height, crown_scale).
+// Solid crowns, near in solid style and distant in either: the species' crown
+// outline (cross-section area proportional to leaf area at that height) turned
+// about the stem. Unit height, so instances scale by (crown_scale, height,
+// crown_scale).
 const lathe = (sp, every, segments) => {
   const { u, r } = sp.profile;
   const pts = u.map((v, i) => new THREE.Vector2(r[i], v))
@@ -443,6 +444,10 @@ const lathe = (sp, every, segments) => {
 // cluster's radius. The shader places them (foliageVertex) and shades them
 // flat, so vertices can be shared between faces.
 const FLAT = 0.78;
+// How much light darkens a crown in species colour: from SHADE_FLOOR in full
+// shade to 1 in full sun. foliageVertex writes the same in GLSL.
+const SHADE_FLOOR = 0.62;
+const shadeOf = light => SHADE_FLOOR + (1 - SHADE_FLOOR) * light;
 const foliage = sp => {
   const { u, r, a, s, tone } = sp.clusters, blob = new THREE.IcosahedronGeometry(1, 0);
   const bp = blob.attributes.position, corners = [], keys = new Map(), faces = [];
@@ -539,7 +544,7 @@ varying float vShade;
   #ifdef FOLIAGE
     tone = aTone;
   #endif
-  vShade = mix(1.0, (0.62 + 0.38 * light) * tone, uShade);` : ""));
+  vShade = mix(1.0, (${SHADE_FLOOR} + ${1 - SHADE_FLOOR} * light) * tone, uShade);` : ""));
 }
 function crownMaterial(isFoliage) {
   const key = isFoliage ? "foliage" : "crown";
@@ -711,7 +716,10 @@ const ramp = (stops, x) => {
 const speciesCol = SPECIES_COLOURS.map(c => new THREE.Color(c));
 
 let colourBy = "species";
-// How near crowns are drawn: "foliage" or "solid", from write_viewer(crowns =).
+// The crown style, from write_viewer(crowns =): "foliage" draws near crowns
+// as clusters and shades every crown by the light at each height; "solid"
+// draws the outline in every band, each tree shaded by the light at its
+// centre.
 let crownStyle = "__CROWNS__";
 function applyCrowns() {
   for (const sl of meshes) {
@@ -795,7 +803,7 @@ function drawPatch(i, st, age, felling, used, stats, own) {
       // crowns by the light at their centre; a stem map's discs, seen from
       // above, keep their species' colour.
       col.copy(speciesCol[k % speciesCol.length]);
-      if (crowned && crownStyle === "solid") col.multiplyScalar(0.62 + 0.38 * lightAt(st, f, w, zLight));
+      if (crowned && crownStyle === "solid") col.multiplyScalar(shadeOf(lightAt(st, f, w, zLight)));
     } else if (colourBy === "light") {
       col.copy(ramp(RAMPS.light.stops, lightAt(st, f, w, zLight)));
     } else if (colourBy === "height") {
@@ -1015,7 +1023,7 @@ function setPlaying(p) {
 }
 playBtn.addEventListener("click", () => setPlaying(!playing));
 scrub.addEventListener("input", () => { setPlaying(false); setTime(+scrub.value); });
-const seg = document.querySelector('.seg[role="radiogroup"]');
+const seg = document.getElementById("colour-seg");
 for (const x of extras) {
   const label = document.createElement("label");
   label.innerHTML = `<input type="radio" name="colour" id="col-${x.key}" value="${x.key}"><span></span>`;

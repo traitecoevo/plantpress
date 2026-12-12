@@ -134,7 +134,16 @@ test_that("Blender renders a still of each model", {
   render_film(stands$ff16, file, still = 20, resolution = c(160, 90),
               samples = 1, crowns = "solid")
   expect_gt(file.size(file), 1000)
-  expect_error(render_film(stands$ff16, file, crowns = "lumpy"), "should be one of")
+  file <- withr::local_tempfile(fileext = ".png")
+  render_film(stands$ff16, file, still = 20, resolution = c(160, 90),
+              samples = 1, crowns = "solid", colour = "light")
+  expect_gt(file.size(file), 1000)
+})
+
+test_that("render_film() refuses a crown style it does not draw", {
+  stand <- structure(list(), class = "plantpress_stand")
+  expect_error(render_film(stand, tempfile(fileext = ".png"), crowns = "lumpy"),
+               "should be one of")
 })
 
 test_that("render_film() refuses a colour the stand does not carry", {
