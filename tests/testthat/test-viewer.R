@@ -36,7 +36,7 @@ test_that("a stand of one tree sends its trees as arrays", {
   stand <- realise_stand(ff16_run(), side = 10, min_size = 2)
   stand$trees <- stand$trees[1, ]
   stand$rows <- stand$rows[stand$rows$tree == 1, ]
-  json <- as.character(stand_json(stand))
+  json <- as.character(bundle_json(stand))
   for (v in c("species", "x", "y", "birth", "frames", "offset")) {
     expect_match(json, sprintf('"%s":[', v), fixed = TRUE)
   }
@@ -45,7 +45,7 @@ test_that("a stand of one tree sends its trees as arrays", {
 test_that("each tree's rows sit together from its offset, one per frame", {
   skip_if_not_installed("plant")
   stand <- realise_stand(ff16_run(), side = 10, min_size = 2)
-  data <- jsonlite::fromJSON(stand_json(stand))
+  data <- jsonlite::fromJSON(bundle_json(stand))
   tr <- data$trees
   for (j in c(1, 7, length(tr$frames))) {
     i <- tr$offset[j] + seq_len(tr$frames[j])
