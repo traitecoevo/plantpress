@@ -35,6 +35,17 @@ write_viewer(landscape, "landscape.html")
 
 draws a mosaic of 5 × 5 patches from the same run, each at its own age since disturbance. The ages are drawn from the patch-age distribution the run records, and as the landscape is followed through time each patch is disturbed and regrows, with its next disturbance drawn from the same distribution, so the mix of ages holds steady. The page shows the patches' ages against the model's distribution. Every patch shows the same realised stand, arranged differently, unless `n_stands` asks for more. Distant patches draw only their taller trees, so a large mosaic stays quick to turn.
 
+`realise_landscape()` also takes plant's linked landscapes, the `plant_landscape_run` that `run(landscape(...))` returns:
+
+```r
+res <- run(landscape(list(ridge = ..., gully = ...), flow("ridge", "gully", "resource"),
+                     area = c(3, 1)), record = "steps")
+linked <- realise_landscape(res, layout = matrix(c("ridge", "gully"), 1))
+write_viewer(linked, "linked.html")
+```
+
+draws each patch from its own run, all at the landscape's one age. Each patch is a square in proportion to its share of the landscape's `area`, laid out by `layout`, a matrix of the patches' names as `lattice_flows()` takes, with `NA` for an empty cell (one row by default). A species is one species wherever its strategy is identical, coloured alike in every patch, and the page lists each patch with its trees and basal area. Every patch carries a stand of its own, so the page grows by one stand per patch. `inst/examples/make_linked.R` draws plant's ridge-and-gully example over 30 years (`make linked`).
+
 ## Films in Blender
 
 ```r
@@ -64,7 +75,7 @@ stand_report(results, "stand-report.html", viewer = TRUE)
 
 writes one page: the run's inputs (the parameters that differ between its species or from the model's defaults, their birth rates, any numerical settings changed from plant's defaults, and the environment), then every figure `stand_figures()` draws, each with a short account of what it shows, and, with `viewer = TRUE`, the 3D stand. The page carries its own figures; only the embedded viewer fetches anything (three.js, from a CDN). It needs the [Quarto](https://quarto.org) CLI and the `quarto` package; `stand_figures()` gives the same figures without them.
 
-See [PLAN.md](PLAN.md) for what comes next: plant's linked landscapes drawn patch by patch, landscapes in Blender, and stochastic runs drawn tree by tree.
+See [PLAN.md](PLAN.md) for what comes next: landscapes in Blender, and stochastic runs drawn tree by tree.
 
 ## Install
 

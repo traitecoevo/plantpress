@@ -2,7 +2,7 @@
 % Please edit documentation in R/landscape.R
 \name{realise_landscape}
 \alias{realise_landscape}
-\title{Realise a landscape of patches at different ages since disturbance}
+\title{Realise a landscape of patches}
 \usage{
 realise_landscape(
   x,
@@ -13,21 +13,23 @@ realise_landscape(
   min_size = NULL,
   lad = 1,
   n_stands = 1,
-  seed = 1
+  seed = 1,
+  layout = NULL
 )
 }
 \arguments{
-\item{x}{A \code{plant_run} recorded with \code{record = "steps"}, or the tidied run
-\code{plant::tidy()} gives, run with density in birth date:
-\code{plant::control(node_density_coordinate = "birth_date")}.}
+\item{x}{A run, as \code{\link[=realise_stand]{realise_stand()}} takes, for a mosaic; or a
+\code{plant_landscape_run} recorded with \code{record = "steps"}, whose patches
+each carry density in birth date, for a linked landscape.}
 
 \item{patches}{The mosaic's rows and columns of patches: one number for a
-square.}
+square. Not for a linked landscape, which is laid out by \code{layout}.}
 
-\item{side}{Side of each square patch (m).}
+\item{side}{Side of each square patch (m); for a linked landscape, of the
+largest patch and of each cell of the layout.}
 
-\item{years}{How long the landscape is followed, in years. By default, the
-run's length.}
+\item{years}{How long the mosaic is followed, in years. By default, the
+run's length; a linked landscape is followed for its run's length.}
 
 \item{frames_per_year}{Frame rate in model time.}
 
@@ -43,30 +45,44 @@ a crown: its size holds the plant's leaf area at this density.}
 \item{n_stands}{How many stands to realise, each from its own seed
 (\code{seed + i} for the \code{i}th), shared out among the patches in turn. More
 stands make patches independent samples of the run, at the cost of a
-realisation each and as much again in the viewer's page.}
+realisation each and as much again in the viewer's page.
+Not for a linked landscape, which realises one stand per patch.}
 
 \item{seed}{Random seed for the patches' ages, disturbances and
 arrangements. The caller's random state is left untouched.}
+
+\item{layout}{For a linked landscape, where its patches lie: a character
+matrix of the patches' names, as \code{\link[plant:lattice_flows]{plant::lattice_flows()}} takes, with \code{NA}
+for an empty cell, naming every patch once. By default, one row in the
+landscape's order.}
 }
 \value{
-A \code{plantpress_landscape}: \code{meta}, \code{stands} (a list of
-\code{plantpress_stand}s), \code{patches} (one row per patch: its \code{stand}, \code{row} and
-\code{col} in the mosaic, the arrangement of its trees \code{shift_x}, \code{shift_y},
-\code{turn} and \code{mirror}, and its \code{age} at the start), \code{disturbances} (one row
-per disturbance: the \code{patch}, the landscape's \code{time} and the \code{age} the
-patch had reached) and \code{ages} (the run's patch-age density, by \code{age}).
-Draw it with \code{\link[=write_viewer]{write_viewer()}}.
+A \code{plantpress_landscape}: \code{meta} (\code{linked} says which kind),
+\code{stands} (a list of \code{plantpress_stand}s), \code{species} (the landscape's
+species: \code{id}, \code{label} and, with crowns, \code{eta_c}), \code{crowns} (their crowns,
+or \code{NULL}), \code{stand_species} (for each stand, the landscape's \code{id} of each
+of its species), \code{patches} (one row per patch: its \code{name}, its \code{area} as
+a share of the landscape's, its \code{stand}, \code{row} and \code{col}, the arrangement
+of its trees \code{shift_x}, \code{shift_y}, \code{turn} and \code{mirror}, and its \code{age} at
+the start), \code{disturbances} (one row per disturbance: the \code{patch}, the
+landscape's \code{time} and the \code{age} the patch had reached) and \code{ages} (for a
+mosaic, the run's patch-age density by \code{age}; \code{NULL} for a linked
+landscape). Draw it with \code{\link[=write_viewer]{write_viewer()}}.
 }
 \description{
-A mosaic of independent patches from one run, each at its own age since it
-was last disturbed: the stationary landscape that plant's patch-age
-weighting stands for. Each patch starts at an age drawn from the patch-age
+Two kinds of landscape are drawn. From one run, a \emph{mosaic} of independent
+patches, each at its own age since it was last disturbed: the stationary
+landscape that plant's patch-age weighting stands for. From a
+\code{plant_landscape_run} (\code{plant::run(plant::landscape(...))}), its \emph{linked}
+patches, each drawn from its own run, all at the landscape's one age.
+}
+\details{
+\strong{A mosaic.} Each patch starts at an age drawn from the patch-age
 density the run recorded, all patches then age together, and a patch is
 reset to age 0 when it is disturbed, its next disturbance drawn from the
 survival conditional on its age. Started from the stationary density, the
 mix of ages holds steady while single patches are disturbed and regrow.
-}
-\details{
+
 The ages come from the run's own record. Under plant's default
 \code{fitness_weighting = "patch_age"} a run records at every step
 \code{patch_density}, the stationary density of patch ages \eqn{p(a)}, and for
@@ -83,4 +99,19 @@ stand serves them all by default; each patch shows its trees shifted on the
 torus they were placed on, turned by a whole number of quarter turns and
 perhaps mirrored, so no two patches look alike. Like the trees' positions,
 these are a seeded visual device: patches in plant are not in space.
+
+\strong{A linked landscape.} Each patch of a \code{plant_landscape_run} is realised
+as a stand of its own (the \code{i}th with seed \code{seed + i}), and every patch
+shows the landscape's one age since its patches started together, so there
+are no disturbances to draw. A patch is a square whose area is in proportion
+to its share of the landscape's \code{area}, the largest \code{side} across, so the
+trees drawn sample each patch's density over that much ground, and totals
+over the ground drawn weight the patches by area, as plant's landscape
+fitness does. The patches lie in the cells of \code{layout}, each cell \code{side}
+wide; the flows between them are not drawn. A species is the same in two
+patches when its strategy is identical there, and is coloured and labelled
+alike wherever it grows. Since each patch carries a stand of its own, the
+viewer's page grows by one stand's size per patch: about 10 MB for each
+patch of a 100-year run at the default \code{min_size}. A stochastic landscape,
+or one whose patches are of different models, is refused.
 }
