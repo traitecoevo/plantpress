@@ -404,11 +404,10 @@ const stemLow = new THREE.CylinderGeometry(0.32, 0.5, 1, 4, 1, true).translate(0
 
 // Level of detail, by a patch's distance from the camera: near patches draw
 // every tree; middle and far ones only the trees above a share of their own
-// patch's tallest, coarsely and casting no shadow, far ones without stems.
-// Cutting against each patch's own canopy keeps a young patch's saplings in
-// view from afar.
-const NEAR = 0, FAR = 2;
-const lodReach = [side * 2.2, side * 5];
+// patch's tallest, coarsely and casting no shadow. Cutting against each
+// patch's own canopy keeps a young patch's saplings in view from afar.
+const NEAR = 0;
+const lodReach = [side * 3, side * 8];
 const lodShare = [0, 0.3, 0.5];
 const bands = new Int8Array(nP);
 
@@ -424,15 +423,14 @@ function instanced(geom, mat, capacity, near) {
   scene.add(m);
   return m;
 }
-// Per species, per band: crowns and stems (or discs). `coloured` is the one
-// that carries the colour.
+// Per species, per band: crowns and stems (or discs); `key` names the one that
+// carries the colour.
 const meshes = species.map((sp, k) => [0, 1, 2].map(b => {
   const near = b === NEAR;
   const cap = near ? Math.max(...stands.map(s => s.maxVisible)) : 256;
   const slot = {
     crown: crowned ? instanced(near ? lathe(sp, 1, 12) : lathe(sp, 4, 6), crownMat, cap, near) : null,
-    stem: crowned && b === FAR ? null
-      : instanced(crowned ? (near ? stemGeom : stemLow) : disc(near ? 16 : 8), stemMat, cap, near),
+    stem: instanced(crowned ? (near ? stemGeom : stemLow) : disc(near ? 16 : 8), stemMat, cap, near),
   };
   slot.key = crowned ? "crown" : "stem";
   slot[slot.key].setColorAt(0, white);
@@ -550,7 +548,7 @@ function drawPatch(i, st, age, felling, used, stats) {
     } else {
       scl.set(sd * grow, DISC * grow, sd * grow);
     }
-    if (slot.stem) slot.stem.setMatrixAt(c, mat4.compose(pos, quat, scl));
+    slot.stem.setMatrixAt(c, mat4.compose(pos, quat, scl));
     // The light the tree sees: at its crown's centre, or at its own size.
     const zLight = crowned ? h * species[k].eta_c : h;
     if (colourBy === "species") {
@@ -672,7 +670,7 @@ const ax = a => L + (a / ageMax) * (W - L - R), ay = n => H - B - (n / yMaxAges)
 if (isLand) {
   let g = `<line class="axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>
     <line class="axis" x1="${L}" y1="${Tp}" x2="${L}" y2="${H - B}"/>`;
-  const step = ageMax > 60 ? 20 : 10;
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(x => ageMax / x <= 6) || 1000;
   for (let a = 0; a <= ageMax; a += step) g += `<text x="${ax(a)}" y="${H - B + 13}" text-anchor="middle">${a}</text>`;
   g += `<text x="${W - R}" y="${H - 1}" text-anchor="end">yr</text>`;
   g += `<text x="${L - 5}" y="${ay(0) + 3}" text-anchor="end">0</text>`;

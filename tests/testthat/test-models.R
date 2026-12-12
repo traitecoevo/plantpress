@@ -1,15 +1,6 @@
 ## Every model realises and draws from the one core: FF16 and TF24 with their
 ## crowns, K93, whose size is stem diameter, with its stems alone.
 
-page_data <- function(stand) {
-  file <- withr::local_tempfile(fileext = ".html")
-  write_viewer(stand, file)
-  html <- paste(readLines(file), collapse = "\n")
-  json <- regmatches(html, regexpr('(?s)id="stand-data">.*?</script>', html, perl = TRUE))
-  jsonlite::fromJSON(sub("</script>$", "", sub('^id="stand-data">', "", json)),
-                     simplifyVector = FALSE)
-}
-
 test_that("an FF16 run realises with crowns and draws", {
   skip_if_not_installed("plant")
   stand <- realise_stand(ff16_run(), side = 10)

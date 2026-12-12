@@ -50,11 +50,19 @@ realise_landscape <- function(x, patches = 5, side = 20, years = NULL,
                               n_stands = 1, seed = 1) {
   results <- tidied_run(x)
   ages <- patch_age_density(results)
-  dims <- rep_len(as.integer(patches), 2)
-  if (anyNA(dims) || any(dims < 1)) {
+  if (!is.numeric(patches) || !length(patches) %in% 1:2 || anyNA(patches) ||
+      any(patches < 1 | patches %% 1 != 0)) {
     stop("`patches` is one or two whole numbers of at least 1", call. = FALSE)
   }
+  dims <- rep_len(as.integer(patches), 2)
   if (is.null(years)) years <- max(ages$age)
+  if (!is.numeric(years) || length(years) != 1 || !is.finite(years) || years < 0) {
+    stop("`years` is one number of at least 0", call. = FALSE)
+  }
+  if (!is.numeric(n_stands) || length(n_stands) != 1 || !(n_stands >= 1) ||
+      n_stands %% 1 != 0) {
+    stop("`n_stands` is one whole number of at least 1", call. = FALSE)
+  }
   n <- prod(dims)
   stands <- lapply(seq_len(n_stands), function(i) {
     realise_stand(results, side = side, frames_per_year = frames_per_year,
@@ -128,7 +136,7 @@ patch_age_density <- function(results) {
 
 ## Ages drawn from the density, by inverting its integral.
 starting_ages <- function(ages, n) {
-  stats::approx(ages$cdf, ages$age, xout = stats::runif(n), ties = mean)$y
+  first_reaching(ages$cdf, ages$age, stats::runif(n))
 }
 
 ## The age at which each patch of age `a` is next disturbed: the survival is
@@ -137,9 +145,22 @@ starting_ages <- function(ages, n) {
 next_disturbance <- function(ages, a) {
   p_a <- stats::approx(ages$age, ages$density, xout = a, rule = 2)$y
   target <- stats::runif(length(a)) * p_a
-  n <- nrow(ages)
-  stats::approx(ages$density[n:1], ages$age[n:1], xout = target, rule = 2,
-                ties = mean)$y
+  ## The first age at which the falling density reaches the target.
+  t_next <- first_reaching(-ages$density, ages$age, -target)
+  pmax(t_next, a)
+}
+
+## The generalised inverse of a non-decreasing y over x: the first x at which
+## y reaches each target, linear within the step that brackets it, and the
+## ends beyond them. A flat stretch of y is passed over to its start.
+first_reaching <- function(y, x, target) {
+  n <- length(y)
+  j <- findInterval(target, y, left.open = TRUE)
+  out <- ifelse(j == 0L, x[1], x[n])
+  mid <- j > 0L & j < n
+  k <- j[mid]
+  out[mid] <- x[k] + (target[mid] - y[k]) / (y[k + 1L] - y[k]) * (x[k + 1L] - x[k])
+  out
 }
 
 ## Every disturbance in the landscape's first `years`: from its starting age a
