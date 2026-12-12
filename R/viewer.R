@@ -99,8 +99,8 @@ splice <- function(text, token, value) {
 ## frame order. Per-row values are 16-bit integers spanning the variable's
 ## range: `size` (the model's size state, in its own units) and `stem_diameter`
 ## (m) always, and `crown_scale` (m) for a model with crowns
-## (`meta$has_crown`), whose species then carry the crown outline the viewer
-## turns into a solid of revolution. `colour` lists the extra variables
+## (`meta$has_crown`), whose species then carry the crown outline (`profile`)
+## and the foliage clusters inside it (`clusters`, from foliage_clusters()). `colour` lists the extra variables
 ## offered as colours. The light profile, over the model's size, is row-major,
 ## one row per frame.
 stand_bundle <- function(stand, colour_by = character(0)) {
@@ -115,7 +115,10 @@ stand_bundle <- function(stand, colour_by = character(0)) {
     times = stand$times,
     species = lapply(seq_len(nrow(stand$species)), function(k) {
       out <- as.list(stand$species[k, ])
-      if (crowned) out$profile <- stand$crowns[[k]]$profile
+      if (crowned) {
+        out$profile <- stand$crowns[[k]]$profile
+        out$clusters <- stand$crowns[[k]]$clusters
+      }
       out
     }),
     ## I() keeps a stand of one tree as arrays under auto_unbox.
