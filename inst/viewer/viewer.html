@@ -66,6 +66,11 @@ th:first-child { padding-left: 0; }
 .light .curve { stroke: var(--accent); fill: none; stroke-width: 2; }
 .light .area { fill: var(--accent); opacity: 0.12; }
 .light .top { stroke: var(--muted); stroke-dasharray: 3 3; }
+.light .bars { fill: var(--accent); opacity: 0.35; }
+.key { display: flex; align-items: center; gap: 6px; font: 10px var(--mono); color: var(--muted); margin-top: 2px; }
+.key .bar { width: 10px; height: 8px; background: var(--accent); opacity: 0.35; }
+.key .line { width: 14px; height: 2px; background: var(--accent); margin-left: 8px; }
+.sub { color: var(--muted); font-size: 12.5px; font-family: var(--mono); }
 .ramp { height: 8px; border-radius: 4px; margin-top: 4px; }
 .ramp-labels { display: flex; justify-content: space-between; font: 10px var(--mono); color: var(--muted); }
 
@@ -107,7 +112,8 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
     <div class="readout card">
       <div class="eyebrow" id="eyebrow">plant</div>
       <h1>__STAND_TITLE__</h1>
-      <div class="age"><b id="age">0.0</b><span>years since disturbance</span></div>
+      <div class="age"><b id="age">0.0</b><span id="age-label">years since disturbance</span></div>
+      <div class="sub" id="sub" hidden></div>
     </div>
   </div>
   <aside class="side card" id="side">
@@ -118,9 +124,14 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
         <tbody id="legend"></tbody>
       </table>
     </section>
-    <section class="light">
+    <section class="light" id="light">
       <h2 id="light-title">Canopy openness by height</h2>
       <svg id="lightchart" viewBox="0 0 260 150" role="img" aria-label="Fraction of full light reaching each height"></svg>
+    </section>
+    <section class="light" id="ages" hidden>
+      <h2>Patch ages</h2>
+      <svg id="agechart" viewBox="0 0 260 150" role="img" aria-label="Patches by age since disturbance, against the model's patch-age distribution"></svg>
+      <div class="key"><span class="bar"></span>patches now<span class="line"></span>model's distribution</div>
     </section>
     <section id="ramp" hidden>
       <h2 id="ramp-title">Colour</h2>
@@ -150,11 +161,12 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
         <label><input type="radio" name="colour" id="col-height" value="height"><span id="col-height-label">Height</span></label>
       </div>
     </div>
-    <label class="check" for="tile"><input type="checkbox" id="tile"> Repeat patch</label>
+    <label class="check" for="tile" id="tile-label"><input type="checkbox" id="tile"> Repeat patch</label>
     <label class="check" for="shadows"><input type="checkbox" id="shadows" checked> Shadows</label>
     <p class="note" id="note">Tree sizes and numbers come from the model's size distributions. Positions are illustrative: the model has no space.</p>
   </div>
 </div>
+
 
 <script type="application/json" id="stand-data">__STAND_DATA__</script>
 <script type="importmap">
@@ -167,14 +179,18 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-const D = JSON.parse(document.getElementById("stand-data").textContent);
+const RAW = JSON.parse(document.getElementById("stand-data").textContent);
+// A landscape is patches, each showing one of its stands at that patch's own
+// age. A stand alone is drawn as a landscape of one patch whose age is the
+// time.
+const isLand = RAW.kind === "landscape";
+const M = RAW.meta;
 // A model whose size is height has crowns. One sized otherwise (K93: stem
 // diameter) has no height or crown, so its stems are drawn as discs of their
 // basal area, seen from above; the model's size is then in its own units.
-const crowned = D.meta.has_crown;
-const sizeName = D.meta.size, sizeUnits = D.meta.size_units;
-const nF = D.times.length;
-const side = D.meta.side;
+const crowned = M.has_crown;
+const sizeName = M.size, sizeUnits = M.size_units;
+const side = M.side;
 const area = side * side;
 const SPECIES_COLOURS = ["#9bc53d", "#2f6e43", "#d0922f", "#4f86ae", "#8c5aa8", "#c2554b"];
 const RAMPS = {
@@ -189,43 +205,115 @@ const flat = rows => {
   rows.forEach((r, f) => r.forEach((v, i) => { out[f * n + i] = v; }));
   return { n, data: out };
 };
-// Each tree's size at each frame it is visible: 16-bit integers scaled by the
-// variable's maximum, contiguous per tree from trees.offset, in frame order.
+// Each tree's size at each frame it is visible: 16-bit integers spanning the
+// variable's range, contiguous per tree from trees.offset, in frame order.
 const unpack = ({ min, scale, data }) => {
   const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
   const q = new Uint16Array(bytes.buffer, 0, bytes.length / 2);
   return Float32Array.from(q, v => min + v * scale);
 };
-const rows = {
-  height: unpack(D.rows.size), stem: unpack(D.rows.stem_diameter),
-  crown: crowned ? unpack(D.rows.crown_scale) : null,
-};
+// One stand's trees, and which are drawn at each frame: from the frame before
+// a tree's first (growing in) to its last.
+function decodeStand(B) {
+  const T = B.trees, nT = T.x.length, nF = B.times.length;
+  T.death = T.birth.map((b, j) => b + T.frames[j]);   // first frame not visible
+  const start = new Int32Array(nF + 1);
+  for (let j = 0; j < nT; j++) for (let f = Math.max(T.birth[j] - 1, 0); f < T.death[j]; f++) start[f + 1]++;
+  for (let f = 0; f < nF; f++) start[f + 1] += start[f];
+  const list = new Int32Array(start[nF]), fill = start.slice(0, nF);
+  for (let j = 0; j < nT; j++) for (let f = Math.max(T.birth[j] - 1, 0); f < T.death[j]; f++) list[fill[f]++] = j;
+  return {
+    times: B.times, nF, T, species: B.species,
+    height: unpack(B.rows.size), stem: unpack(B.rows.stem_diameter),
+    crown: crowned ? unpack(B.rows.crown_scale) : null,
+    extras: (B.colour || []).map(unpack),
+    lightGrid: B.light.height, light: flat(B.light.value),
+    visible: f => list.subarray(start[f], start[f + 1]),
+    maxVisible: Math.max(1, ...Array.from({ length: nF }, (_, f) => start[f + 1] - start[f])),
+  };
+}
+const bundles = isLand ? RAW.stands : [RAW];
+const stands = bundles.map(decodeStand);
+const S0 = stands[0];
+const species = S0.species;
+const hTop = Math.max(...stands.map(s => s.lightGrid[s.lightGrid.length - 1]));
 // Further variables offered as colours, from write_viewer(colour_by = ...). A
 // variable that crosses zero (net production in deep shade) gets a diverging
 // ramp centred on zero.
-const extras = (D.colour || []).map((c, i) => {
-  const lo = c.min, hi = c.min + c.scale * 65535;
+const extras = (bundles[0].colour || []).map((c, i) => {
+  const lo = Math.min(...bundles.map(b => b.colour[i].min));
+  const hi = Math.max(...bundles.map(b => b.colour[i].min + b.colour[i].scale * 65535));
   const diverging = lo < 0 && hi > 0;
-  return { key: `x${i}`, label: c.label, values: unpack(c), lo, hi, diverging,
+  return { key: `x${i}`, index: i, label: c.label, lo, hi, diverging,
            stops: diverging ? ["#8a5a2b", "#e9e4cf", "#2f7d4a"] : ["#2a3f5f", "#3f8f7a", "#dcd56a"] };
 });
-const lightGrid = D.light.height;
-const lightVal = flat(D.light.value);
-const T = D.trees;
-const nTrees = T.x.length;
-T.death = T.birth.map((b, j) => b + T.frames[j]);   // first frame not visible
-const hTop = lightGrid[lightGrid.length - 1];
+const extraByKey = Object.fromEntries(extras.map(x => [x.key, x]));
 
-document.getElementById("eyebrow").textContent =
-  `plant · ${D.meta.model} · ${side} × ${side} m patch`;
+// ---- patches and their ages ---------------------------------------------
+const P = isLand ? RAW.patches
+  : { stand: [0], row: [0], col: [0], shift_x: [0], shift_y: [0], turn: [0], mirror: [false], age: [0] };
+const nP = P.stand.length;
+const nRows = isLand ? M.rows : 1, nCols = isLand ? M.cols : 1;
+const years = isLand ? M.years : S0.times[S0.nF - 1];
+const frameDt = S0.nF > 1 ? S0.times[1] - S0.times[0] : 1;
+const cx = P.col.map(c => (c - (nCols - 1) / 2) * side);
+const cz = P.row.map(r => (r - (nRows - 1) / 2) * side);
+// Each patch's disturbances, in time order.
+const dist = Array.from({ length: nP }, () => []);
+if (isLand) RAW.disturbances.patch.forEach((p, i) =>
+  dist[p].push({ time: RAW.disturbances.time[i], age: RAW.disturbances.age[i] }));
+// A patch's age at time tau: its starting age plus tau, or the time since its
+// last disturbance. Over the frame's span after a disturbance its old trees
+// fall (`felled` is the age they had reached).
+function patchState(i, tau) {
+  let age = P.age[i] + tau, felled = -1;
+  for (const d of dist[i]) {
+    if (d.time > tau) break;
+    age = tau - d.time; felled = d.age;
+  }
+  return { age, felled: felled >= 0 && age < frameDt ? felled : -1 };
+}
+// A stand's frame (and the fraction to the next) at an age.
+function frameAt(st, a) {
+  const tm = st.times, n = st.nF;
+  if (n === 1 || a <= tm[0]) return { f: 0, w: 0 };
+  if (a >= tm[n - 1]) return { f: n - 1, w: 0 };
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tm[m] <= a) lo = m; else hi = m; }
+  return { f: lo, w: (a - tm[lo]) / (tm[lo + 1] - tm[lo]) };
+}
+// Where patch i draws a tree placed at (x, y) in its stand: shifted on the
+// torus, mirrored, turned by quarter turns, about the patch's centre. The
+// rule is plantpress's patch_positions().
+function place(i, x, y, out) {
+  let u = (x + P.shift_x[i]) % side - side / 2, v = (y + P.shift_y[i]) % side - side / 2;
+  if (P.mirror[i]) u = -u;
+  for (let k = 0; k < P.turn[i]; k++) { const w = u; u = -v; v = w; }
+  return out.set(cx[i] + u, 0, cz[i] + v);
+}
+
+document.getElementById("eyebrow").textContent = isLand
+  ? `plant · ${M.model} · ${nRows} × ${nCols} patches of ${side} m`
+  : `plant · ${M.model} · ${side} × ${side} m patch`;
 document.getElementById("legend-title").textContent = crowned
-  ? `Trees taller than ${D.meta.min_size} ${sizeUnits}`
-  : `Stems wider than ${D.meta.min_size} ${sizeUnits}`;
+  ? `Trees taller than ${M.min_size} ${sizeUnits}`
+  : `Stems wider than ${M.min_size} ${sizeUnits}`;
 document.getElementById("top-head").textContent = crowned ? `top ${sizeUnits}` : `max ${sizeUnits}`;
 document.getElementById("light-title").textContent = crowned
   ? "Canopy openness by height" : `Light by ${sizeName}`;
 document.getElementById("col-height-label").textContent = RAMPS.height.title;
 if (!crowned) RAMPS.light.title = `Light at the stem's ${sizeName}`;
+if (isLand) {
+  document.getElementById("age-label").textContent = "years";
+  document.getElementById("sub").hidden = false;
+  document.getElementById("light").hidden = true;
+  document.getElementById("ages").hidden = false;
+  document.getElementById("tile-label").hidden = true;
+  document.getElementById("scrub").setAttribute("aria-label", "Years of the landscape");
+  document.getElementById("note").textContent = "Tree sizes and numbers come from the model's size " +
+    "distributions, and patch ages from its patch-age distribution. Positions and the patches' " +
+    "layout are illustrative: the model has no space. Distant patches show only their taller trees.";
+}
 
 // ---- scene ------------------------------------------------------------
 const stage = document.getElementById("stage");
@@ -234,28 +322,31 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.tabIndex = 0;
-renderer.domElement.setAttribute("aria-label", "3D view of the stand. Drag to orbit, scroll or pinch to zoom.");
+renderer.domElement.setAttribute("aria-label", `3D view of the ${isLand ? "landscape" : "stand"}. Drag to orbit, scroll or pinch to zoom.`);
 stage.prepend(renderer.domElement);
 
+// The landscape's extent: one patch, or the mosaic.
+const extent = Math.max(nRows, nCols) * side;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 2000);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, Math.max(2000, extent * 8));
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, crowned ? hTop * 0.3 : 0, 0);
+controls.target.set(0, crowned && !isLand ? hTop * 0.3 : 0, 0);
 // Opening view: further back on a tall, narrow screen so the patch fits across.
 // A stem map is seen from almost directly above.
 function frameCamera(aspect) {
   const back = Math.max(1, 1.3 / aspect) ** 0.8;
-  if (crowned) camera.position.set(side * 1.45 * back, (hTop * 0.8 + 8) * back, side * 1.75 * back);
+  if (isLand) camera.position.set(extent * 0.55 * back, extent * (crowned ? 0.6 : 1.3) * back, extent * 0.95 * back);
+  else if (crowned) camera.position.set(side * 1.45 * back, (hTop * 0.8 + 8) * back, side * 1.75 * back);
   else camera.position.set(0, side * 1.5 * back, side * 0.25 * back);
 }
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.495;
 controls.minDistance = 3;
-controls.maxDistance = side * 8;
+controls.maxDistance = isLand ? extent * 3 : side * 8;
 
 scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x40513a, 1.1));
 const sun = new THREE.DirectionalLight(0xfff6e2, 2.2);
-sun.position.set(side * 0.8, side * 2.2, side * 0.5);
+const SUN = new THREE.Vector3(side * 0.8, side * 2.2, side * 0.5);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0005;
@@ -265,81 +356,113 @@ const fitShadow = reach => {
   c.left = c.bottom = -reach; c.right = c.top = reach; c.near = 1; c.far = side * 6;
   c.updateProjectionMatrix();
 };
-fitShadow(side * 0.8);
+// The sun's shadows cover the patches about the point looked at.
+const aimSun = () => {
+  sun.target.position.copy(controls.target).setY(0);
+  sun.position.copy(sun.target.position).add(SUN);
+};
+aimSun();
+fitShadow(side * (isLand ? 1.6 : 0.8));
 
-const groundMat = new THREE.MeshLambertMaterial({ color: 0x7a9a4a });
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(side, side), groundMat);
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
-const edge = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.BoxGeometry(side, 0.001, side)),
-  new THREE.LineBasicMaterial({ color: 0x5c7a52 }));
-scene.add(edge);
+// Each patch's ground, coloured by the light reaching it, and its edge.
+const grounds = P.stand.map((_, i) => {
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(side, side), new THREE.MeshLambertMaterial({ color: 0x7a9a4a }));
+  g.rotation.x = -Math.PI / 2;
+  g.position.set(cx[i], 0, cz[i]);
+  g.receiveShadow = true;
+  scene.add(g);
+  const edge = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(side, 0.001, side)),
+    new THREE.LineBasicMaterial({ color: 0x5c7a52 }));
+  edge.position.copy(g.position);
+  scene.add(edge);
+  return g;
+});
 
 // Crown: the species' crown profile (cross-section area proportional to leaf
 // area at that height) turned about the stem. Unit height, so instances scale
-// by (crown_scale, height, crown_scale).
-const crownGeom = crowned ? D.species.map(sp => {
-  const pts = sp.profile.u.map((u, i) => new THREE.Vector2(sp.profile.r[i], u));
-  const g = new THREE.LatheGeometry(pts, 12);
+// by (crown_scale, height, crown_scale). Distant patches draw a coarser copy.
+const lathe = (sp, every, segments) => {
+  const { u, r } = sp.profile;
+  const pts = u.map((v, i) => new THREE.Vector2(r[i], v))
+    .filter((_, i) => i % every === 0 || i === u.length - 1);
+  const g = new THREE.LatheGeometry(pts, segments);
   g.computeVertexNormals();
   return g;
-}) : null;
+};
 // A model with no height draws each stem as a solid disc of its own width.
 const DISC = 0.05;
-const discGeom = new THREE.CylinderGeometry(0.5, 0.5, 1, 16);
-discGeom.translate(0, 0.5, 0);
-const stemGeom = new THREE.CylinderGeometry(0.32, 0.5, 1, 7, 1, true);
-stemGeom.translate(0, 0.5, 0);
+const disc = segments => new THREE.CylinderGeometry(0.5, 0.5, 1, segments).translate(0, 0.5, 0);
+const stemGeom = new THREE.CylinderGeometry(0.32, 0.5, 1, 7, 1, true).translate(0, 0.5, 0);
 
-// Each species' trees, and how many instances it ever needs at once.
-const bySpecies = D.species.map(() => []);
-for (let j = 0; j < nTrees; j++) bySpecies[T.species[j]].push(j);
-const capacity = bySpecies.map(list => {
-  const delta = new Int32Array(nF + 2);
-  // A tree is drawn from the frame before its first (growing in) to its last.
-  for (const j of list) { delta[Math.max(T.birth[j] - 1, 0)]++; delta[Math.min(T.death[j], nF)]--; }
-  let run = 0, best = 1;
-  for (let f = 0; f <= nF; f++) { run += delta[f]; best = Math.max(best, run); }
-  return best;
-});
+// Level of detail, by a patch's distance from the camera: near patches draw
+// every tree; middle and far ones only trees above a larger size, coarsely,
+// casting no shadow. The cuts are in the model's own size units.
+const NEAR = 0;
+const lodReach = [side * 2.2, side * 5];
+const lodCut = [0, M.min_size + 0.25 * (hTop - M.min_size), M.min_size + 0.5 * (hTop - M.min_size)];
+const bands = new Int8Array(nP);
 
 const crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
 // Without crowns the stem discs carry the colour, so they start white too.
 const stemMat = new THREE.MeshLambertMaterial({ color: crowned ? 0x6b5440 : 0xffffff });
-const meshes = D.species.map((sp, k) => {
-  const crown = crowned ? new THREE.InstancedMesh(crownGeom[k], crownMat, capacity[k]) : null;
-  const stem = new THREE.InstancedMesh(crowned ? stemGeom : discGeom, stemMat, capacity[k]);
-  for (const m of [crown, stem]) {
-    if (!m) continue;
-    m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(m);
+const white = new THREE.Color(1, 1, 1);
+function instanced(geom, mat, capacity, near) {
+  const m = new THREE.InstancedMesh(geom, mat, capacity);
+  m.castShadow = near; m.receiveShadow = near; m.frustumCulled = false;
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  m.count = 0;
+  scene.add(m);
+  return m;
+}
+// Per species, per band: crowns and stems (or discs). `coloured` is the one
+// that carries the colour.
+const meshes = species.map((sp, k) => [0, 1, 2].map(b => {
+  const near = b === NEAR;
+  const cap = near ? Math.max(...stands.map(s => s.maxVisible)) : 256;
+  const slot = {
+    crown: crowned ? instanced(near ? lathe(sp, 1, 12) : lathe(sp, 4, 6), crownMat, cap, near) : null,
+    stem: crowned && !near ? null : instanced(crowned ? stemGeom : disc(near ? 16 : 8), stemMat, cap, near),
+  };
+  slot.key = crowned ? "crown" : "stem";
+  slot[slot.key].setColorAt(0, white);
+  slot[slot.key].instanceColor.setUsage(THREE.DynamicDrawUsage);
+  return slot;
+}));
+// Room for instance c in a slot, doubling a mesh that is full.
+function room(slot, c) {
+  for (const key of ["crown", "stem"]) {
+    const old = slot[key];
+    if (!old || c < old.instanceMatrix.count) continue;
+    const m = instanced(old.geometry, old.material, Math.max(c + 1, old.instanceMatrix.count * 2), old.castShadow);
+    m.instanceMatrix.array.set(old.instanceMatrix.array);
+    if (old.instanceColor) {
+      m.setColorAt(0, white);
+      m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      m.instanceColor.array.set(old.instanceColor.array);
+    }
+    scene.remove(old);
+    old.dispose();
+    slot[key] = m;
   }
-  const coloured = crowned ? crown : stem;
-  coloured.setColorAt(0, new THREE.Color(1, 1, 1));
-  coloured.instanceColor.setUsage(THREE.DynamicDrawUsage);
-  return { crown, stem, coloured };
-});
+}
 
-// Repeat patch: eight neighbours that share the centre's instance buffers.
-// Positions were drawn on a torus, so the copies join without a seam.
+// Repeat patch (a stand alone): eight neighbours that share the centre's
+// instance buffers. Positions were drawn on a torus, so the copies join
+// without a seam.
 const tiles = new THREE.Group();
-for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+if (!isLand) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
   if (a === 0 && b === 0) continue;
   const g = new THREE.Group();
   g.position.set(a * side, 0, b * side);
-  const gr = ground.clone(); gr.material = groundMat; g.add(gr);
-  for (const m of meshes) for (const key of ["crown", "stem"]) {
-    const src = m[key];
+  const gr = grounds[0].clone(); gr.position.set(0, 0, 0); g.add(gr);
+  for (const sl of meshes) for (const key of ["crown", "stem"]) {
+    const src = sl[NEAR][key];
     if (!src) continue;
     const copy = new THREE.InstancedMesh(src.geometry, src.material, 1);
-    copy.instanceMatrix = src.instanceMatrix;
-    if (src.instanceColor) copy.instanceColor = src.instanceColor;
     copy.castShadow = copy.receiveShadow = true;
     copy.frustumCulled = false;
-    copy.userData.src = src;
+    copy.userData = { slot: sl[NEAR], key };
     g.add(copy);
   }
   tiles.add(g);
@@ -347,13 +470,13 @@ for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
 tiles.visible = false;
 scene.add(tiles);
 
-// ---- state at a fractional frame -----------------------------------------
-const at = (m, j, f) => m[T.offset[j] + f - T.birth[j]];
-const lightAt = (f, w, z) => {
-  const g = lightGrid, step = g[1] - g[0];
+// ---- state at a time -------------------------------------------------------
+const at = (st, m, j, f) => m[st.T.offset[j] + f - st.T.birth[j]];
+const lightAt = (st, f, w, z) => {
+  const g = st.lightGrid, step = g[1] - g[0];
   const p = Math.min(Math.max((z - g[0]) / step, 0), g.length - 1.000001);
-  const lo = Math.floor(p), r = p - lo, n = lightVal.n, d = lightVal.data;
-  const f1 = Math.min(f + 1, nF - 1);
+  const lo = Math.floor(p), r = p - lo, n = st.light.n, d = st.light.data;
+  const f1 = Math.min(f + 1, st.nF - 1);
   const v0 = d[f * n + lo] * (1 - r) + d[f * n + lo + 1] * r;
   const v1 = d[f1 * n + lo] * (1 - r) + d[f1 * n + lo + 1] * r;
   return v0 * (1 - w) + v1 * w;
@@ -370,94 +493,140 @@ const mat4 = new THREE.Matrix4(), pos = new THREE.Vector3(), scl = new THREE.Vec
 const quat = new THREE.Quaternion(), noTurn = new THREE.Quaternion(), axis = new THREE.Vector3();
 const col = new THREE.Color();
 
-function update(t) {
-  const f = Math.min(Math.floor(t), nF - 1), w = t - f, f1 = Math.min(f + 1, nF - 1);
-  const stats = [];
-  D.species.forEach((sp, k) => {
-    const { crown, stem, coloured } = meshes[k];
-    let c = 0, n = 0, ba = 0, top = 0;
-    for (const j of bySpecies[k]) {
-      const b = T.birth[j], d = T.death[j];
-      if (f < b - 1 || f >= d) continue;
-      let h, cs, sd, grow = 1, fall = 0;
-      // h is the model's size: height, or (with no crown) stem diameter.
-      if (f === b - 1) {                       // appears during this frame
-        h = at(rows.height, j, b); sd = at(rows.stem, j, b);
-        cs = crowned ? at(rows.crown, j, b) : 0;
-        grow = w;
-      } else if (f === d - 1) {                // last frame seen
-        h = at(rows.height, j, f); sd = at(rows.stem, j, f);
-        cs = crowned ? at(rows.crown, j, f) : 0;
-        if (d < nF) fall = w;                  // dies during this frame: it falls
-      } else {
-        h = at(rows.height, j, f) * (1 - w) + at(rows.height, j, f1) * w;
-        sd = at(rows.stem, j, f) * (1 - w) + at(rows.stem, j, f1) * w;
-        cs = crowned ? at(rows.crown, j, f) * (1 - w) + at(rows.crown, j, f1) * w : 0;
-      }
-      if (!(h > 0)) continue;
-      if (fall === 0 && grow === 1) { n++; ba += Math.PI * sd * sd / 4; top = Math.max(top, h); }
-      pos.set(T.x[j] - side / 2, 0, T.y[j] - side / 2);
-      // A crowned tree falls when it dies; a stem disc shrinks away.
-      if (!crowned && fall > 0) { grow = 1 - fall; fall = 0; }
-      if (fall > 0) {
-        const phi = j * 2.39996;
-        axis.set(Math.cos(phi), 0, Math.sin(phi));
-        quat.setFromAxisAngle(axis, fall * fall * Math.PI * 0.48);
-      } else quat.copy(noTurn);
-      if (crowned) {
-        scl.set(cs * grow, h * grow, cs * grow);
-        crown.setMatrixAt(c, mat4.compose(pos, quat, scl));
-        scl.set(sd * grow, h * grow, sd * grow);
-      } else {
-        scl.set(sd * grow, DISC * grow, sd * grow);
-      }
-      stem.setMatrixAt(c, mat4.compose(pos, quat, scl));
-      // The light the tree sees: at its crown's centre, or at its own size.
-      const zLight = crowned ? h * sp.eta_c : h;
-      if (colourBy === "species") {
-        // Crowns are shaded by the light they get; a stem map's discs, seen
-        // from above, keep their species' colour.
-        col.copy(speciesCol[k % speciesCol.length]);
-        if (crowned) col.multiplyScalar(0.62 + 0.38 * lightAt(f, w, zLight));
-      } else if (colourBy === "light") {
-        col.copy(ramp(RAMPS.light.stops, lightAt(f, w, zLight)));
-      } else if (colourBy === "height") {
-        col.copy(ramp(RAMPS.height.stops, h / hTop));
-      } else {
-        const x = extraByKey[colourBy];
-        const v = f === b - 1 ? at(x.values, j, b) : f === d - 1 ? at(x.values, j, f)
-          : at(x.values, j, f) * (1 - w) + at(x.values, j, f1) * w;
-        const u = x.diverging ? 0.5 + 0.5 * (v < 0 ? -v / x.lo : v / x.hi)
-          : x.hi > x.lo ? (v - x.lo) / (x.hi - x.lo) : 0.5;
-        col.copy(ramp(x.stops, u));
-      }
-      coloured.setColorAt(c, col);
-      c++;
+// Patch i's trees at a stand age, into the instance slots of its band; a
+// patch's trees all fall together as `felling` runs from 0 to 1. Stats count
+// the trees standing whole, whatever their band draws.
+function drawPatch(i, st, age, felling, used, stats) {
+  const { f, w } = frameAt(st, age), f1 = Math.min(f + 1, st.nF - 1), band = bands[i];
+  const T = st.T;
+  for (const j of st.visible(f)) {
+    const k = T.species[j], b = T.birth[j], d = T.death[j];
+    let h, cs, sd, grow = 1, fall = 0;
+    // h is the model's size: height, or (with no crown) stem diameter.
+    if (f === b - 1) {                       // appears during this frame
+      h = at(st, st.height, j, b); sd = at(st, st.stem, j, b);
+      cs = crowned ? at(st, st.crown, j, b) : 0;
+      grow = w;
+    } else if (f === d - 1) {                // last frame seen
+      h = at(st, st.height, j, f); sd = at(st, st.stem, j, f);
+      cs = crowned ? at(st, st.crown, j, f) : 0;
+      if (d < st.nF) fall = w;               // dies during this frame: it falls
+    } else {
+      h = at(st, st.height, j, f) * (1 - w) + at(st, st.height, j, f1) * w;
+      sd = at(st, st.stem, j, f) * (1 - w) + at(st, st.stem, j, f1) * w;
+      cs = crowned ? at(st, st.crown, j, f) * (1 - w) + at(st, st.crown, j, f1) * w : 0;
     }
-    stem.count = c;
-    stem.instanceMatrix.needsUpdate = true;
-    if (crown) { crown.count = c; crown.instanceMatrix.needsUpdate = true; }
-    coloured.instanceColor.needsUpdate = true;
-    stats.push({ n, ba, top });
-  });
-  for (const g of tiles.children) for (const m of g.children) if (m.userData.src) m.count = m.userData.src.count;
-  // The ground under crowns shows the light reaching it; under a stem map it
-  // is plain, so the discs read against it.
-  if (crowned) groundMat.color.copy(ramp(["#33402a", "#5d7a3c", "#93ad57"], lightAt(f, w, 0)));
-  else groundMat.color.set("#d8d2bd");
-  return { stats, f, w };
+    if (!(h > 0)) continue;
+    if (stats && fall === 0 && grow === 1) {
+      const s = stats[k];
+      s.n++; s.ba += Math.PI * sd * sd / 4; s.top = Math.max(s.top, h);
+    }
+    if (h < lodCut[band]) continue;
+    fall = Math.max(fall, felling);
+    place(i, T.x[j], T.y[j], pos);
+    // A crowned tree falls when it dies; a stem disc shrinks away.
+    if (!crowned && fall > 0) { grow *= 1 - fall; fall = 0; }
+    if (fall > 0) {
+      const phi = j * 2.39996 + i;
+      axis.set(Math.cos(phi), 0, Math.sin(phi));
+      quat.setFromAxisAngle(axis, fall * fall * Math.PI * 0.48);
+    } else quat.copy(noTurn);
+    const slot = meshes[k][band], c = used[k][band]++;
+    room(slot, c);
+    if (crowned) {
+      scl.set(cs * grow, h * grow, cs * grow);
+      slot.crown.setMatrixAt(c, mat4.compose(pos, quat, scl));
+      scl.set(sd * grow, h * grow, sd * grow);
+    } else {
+      scl.set(sd * grow, DISC * grow, sd * grow);
+    }
+    if (slot.stem) slot.stem.setMatrixAt(c, mat4.compose(pos, quat, scl));
+    // The light the tree sees: at its crown's centre, or at its own size.
+    const zLight = crowned ? h * species[k].eta_c : h;
+    if (colourBy === "species") {
+      // Crowns are shaded by the light they get; a stem map's discs, seen
+      // from above, keep their species' colour.
+      col.copy(speciesCol[k % speciesCol.length]);
+      if (crowned) col.multiplyScalar(0.62 + 0.38 * lightAt(st, f, w, zLight));
+    } else if (colourBy === "light") {
+      col.copy(ramp(RAMPS.light.stops, lightAt(st, f, w, zLight)));
+    } else if (colourBy === "height") {
+      col.copy(ramp(RAMPS.height.stops, h / hTop));
+    } else {
+      const x = extraByKey[colourBy], vals = st.extras[x.index];
+      const v = f === b - 1 ? at(st, vals, j, b) : f === d - 1 ? at(st, vals, j, f)
+        : at(st, vals, j, f) * (1 - w) + at(st, vals, j, f1) * w;
+      const u = x.diverging ? 0.5 + 0.5 * (v < 0 ? -v / x.lo : v / x.hi)
+        : x.hi > x.lo ? (v - x.lo) / (x.hi - x.lo) : 0.5;
+      col.copy(ramp(x.stops, u));
+    }
+    slot[slot.key].setColorAt(c, col);
+  }
+  return { f, w };
+}
+
+function update(tau) {
+  const used = species.map(() => [0, 0, 0]);
+  const stats = species.map(() => ({ n: 0, ba: 0, top: 0 }));
+  const ages = new Float64Array(nP);
+  let first = null;
+  for (let i = 0; i < nP; i++) {
+    const ps = patchState(i, tau), st = stands[P.stand[i]];
+    ages[i] = ps.age;
+    const fw = drawPatch(i, st, ps.age, 0, used, stats);
+    if (ps.felled >= 0) drawPatch(i, st, ps.felled, ps.age / frameDt, used, null);
+    if (i === 0) first = { st, ...fw };
+    // The ground under crowns shows the light reaching it; under a stem map
+    // it is plain, so the discs read against it.
+    const gm = grounds[i].material;
+    if (crowned) gm.color.copy(ramp(["#33402a", "#5d7a3c", "#93ad57"], lightAt(st, fw.f, fw.w, 0)));
+    else gm.color.set("#d8d2bd");
+  }
+  meshes.forEach((sl, k) => sl.forEach((slot, b) => {
+    for (const key of ["crown", "stem"]) {
+      const m = slot[key];
+      if (!m) continue;
+      m.count = used[k][b];
+      m.instanceMatrix.needsUpdate = true;
+    }
+    slot[slot.key].instanceColor.needsUpdate = true;
+  }));
+  for (const g of tiles.children) for (const m of g.children) {
+    const u = m.userData;
+    if (!u.slot) continue;
+    const src = u.slot[u.key];
+    m.instanceMatrix = src.instanceMatrix;
+    if (src.instanceColor) m.instanceColor = src.instanceColor;
+    m.count = src.count;
+  }
+  return { stats, ages, ...first };
+}
+
+// Each patch's band, from the camera's distance to the nearest point of it.
+function updateBands() {
+  if (!isLand) return false;
+  let changed = false;
+  const c = camera.position;
+  for (let i = 0; i < nP; i++) {
+    const dx = Math.max(Math.abs(c.x - cx[i]) - side / 2, 0);
+    const dz = Math.max(Math.abs(c.z - cz[i]) - side / 2, 0);
+    const d = Math.hypot(dx, c.y, dz);
+    const b = d < lodReach[0] ? 0 : d < lodReach[1] ? 1 : 2;
+    if (b !== bands[i]) { bands[i] = b; changed = true; }
+  }
+  return changed;
 }
 
 // ---- panel -----------------------------------------------------------
 const legend = document.getElementById("legend");
-legend.innerHTML = D.species.map((sp, k) => `
+legend.innerHTML = species.map((sp, k) => `
   <tr><td><span class="sw" style="background:${SPECIES_COLOURS[k % SPECIES_COLOURS.length]}"></span>Species ${sp.id}
     <span class="trait">${sp.label}</span></td>
     <td id="n${k}">0</td><td id="ba${k}">0</td><td id="top${k}">0</td></tr>`).join("");
 const fmt = (x, d) => x.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 
-const svg = document.getElementById("lightchart");
 const W = 260, H = 150, L = 30, R = 8, Tp = 8, B = 24;
+const svg = document.getElementById("lightchart");
 const xs = x => L + x * (W - L - R), ys = z => H - B - (z / hTop) * (H - B - Tp);
 const tickStep = hTop > 30 ? 10 : 5;
 let axes = `<line class="axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>
@@ -467,15 +636,68 @@ for (let z = 0; z <= hTop; z += tickStep) axes += `<text x="${L - 5}" y="${ys(z)
 axes += `<text x="${L - 5}" y="${Tp - 0}" text-anchor="end" dy="-1">${sizeUnits}</text>`;
 svg.innerHTML = axes + `<path class="area" id="larea"/><path class="curve" id="lcurve"/><line class="top" id="ltop" x1="${L}" x2="${W - R}"/>`;
 
-function drawPanel({ stats, f, w }) {
+// Patch ages: how many patches stand in each age class now, against the
+// number the model's patch-age density gives the class.
+const AGE = isLand ? RAW.ages : null;
+const nBins = 12;
+const ageMax = isLand ? AGE.age[AGE.age.length - 1] : 1;
+const binW = ageMax / nBins;
+let expected = [];
+if (isLand) {
+  // The density's integral over each class, by the trapezium on the run's steps.
+  const cum = [0];
+  for (let i = 1; i < AGE.age.length; i++)
+    cum.push(cum[i - 1] + (AGE.age[i] - AGE.age[i - 1]) * (AGE.density[i] + AGE.density[i - 1]) / 2);
+  const F = a => {
+    let i = 1;
+    while (i < AGE.age.length - 1 && AGE.age[i] < a) i++;
+    const r = (a - AGE.age[i - 1]) / (AGE.age[i] - AGE.age[i - 1]);
+    return (cum[i - 1] + (cum[i] - cum[i - 1]) * Math.min(Math.max(r, 0), 1)) / cum[cum.length - 1];
+  };
+  expected = Array.from({ length: nBins }, (_, b) => nP * (F((b + 1) * binW) - F(b * binW)));
+}
+const agesSvg = document.getElementById("agechart");
+let yMaxAges = Math.max(1, ...expected) * 1.6;
+const ax = a => L + (a / ageMax) * (W - L - R), ay = n => H - B - (n / yMaxAges) * (H - B - Tp);
+if (isLand) {
+  let g = `<line class="axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>
+    <line class="axis" x1="${L}" y1="${Tp}" x2="${L}" y2="${H - B}"/>`;
+  const step = ageMax > 60 ? 20 : 10;
+  for (let a = 0; a <= ageMax; a += step) g += `<text x="${ax(a)}" y="${H - B + 13}" text-anchor="middle">${a}</text>`;
+  g += `<text x="${W - R}" y="${H - 1}" text-anchor="end">yr</text>`;
+  g += `<text x="${L - 5}" y="${ay(0) + 3}" text-anchor="end">0</text>`;
+  const ny = Math.max(1, Math.round(yMaxAges / 2));
+  g += `<text x="${L - 5}" y="${ay(ny) + 3}" text-anchor="end">${ny}</text>`;
+  let curve = "";
+  expected.forEach((e, b) => { curve += `${b ? "L" : "M"}${ax((b + 0.5) * binW).toFixed(1)},${ay(e).toFixed(1)}`; });
+  agesSvg.innerHTML = g + `<path class="bars" id="abars"/><path class="curve" d="${curve}"/>`;
+}
+
+function drawPanel({ stats, ages, st, f, w }) {
+  const ground = area * nP;
   stats.forEach((s, k) => {
-    document.getElementById(`n${k}`).textContent = fmt(s.n / area * 1e4, 0);
-    document.getElementById(`ba${k}`).textContent = fmt(s.ba / area * 1e4, 1);
+    document.getElementById(`n${k}`).textContent = fmt(s.n / ground * 1e4, 0);
+    document.getElementById(`ba${k}`).textContent = fmt(s.ba / ground * 1e4, 1);
     document.getElementById(`top${k}`).textContent = s.top > 0 ? fmt(s.top, 1) : "–";
   });
+  if (isLand) {
+    const counts = new Array(nBins).fill(0);
+    let sum = 0;
+    for (const a of ages) { counts[Math.min(Math.floor(a / binW), nBins - 1)]++; sum += a; }
+    let d = "";
+    const y0 = ay(0);
+    counts.forEach((n, b) => {
+      if (n === 0) return;
+      const x0 = ax(b * binW) + 1, x1 = ax((b + 1) * binW) - 1, y = Math.max(ay(n), Tp);
+      d += `M${x0.toFixed(1)},${y0}V${y.toFixed(1)}H${x1.toFixed(1)}V${y0}Z`;
+    });
+    document.getElementById("abars").setAttribute("d", d);
+    document.getElementById("sub").textContent = `mean patch age ${fmt(sum / nP, 1)} yr`;
+    return;
+  }
   let d = "";
-  for (let i = 0; i < lightGrid.length; i++) {
-    d += `${i ? "L" : "M"}${xs(lightAt(f, w, lightGrid[i])).toFixed(1)},${ys(lightGrid[i]).toFixed(1)}`;
+  for (let i = 0; i < st.lightGrid.length; i++) {
+    d += `${i ? "L" : "M"}${xs(lightAt(st, f, w, st.lightGrid[i])).toFixed(1)},${ys(st.lightGrid[i]).toFixed(1)}`;
   }
   document.getElementById("lcurve").setAttribute("d", d);
   document.getElementById("larea").setAttribute("d", `${d}L${xs(0)},${ys(hTop)}L${xs(0)},${ys(0)}Z`);
@@ -501,23 +723,18 @@ function showRamp() {
 }
 
 // ---- time and controls ---------------------------------------------------
+// t is in years: a stand's age, or the landscape's time.
 const scrub = document.getElementById("scrub"), scrubOut = document.getElementById("scrub-out");
 const ageEl = document.getElementById("age"), playBtn = document.getElementById("play");
-scrub.max = nF - 1;
-const yearAt = t => {
-  const f = Math.min(Math.floor(t), nF - 1), f1 = Math.min(f + 1, nF - 1);
-  return D.times[f] + (D.times[f1] - D.times[f]) * (t - f);
-};
-const frameDt = D.times[1] - D.times[0];
-let t = Math.min(Math.round(40 / frameDt), nF - 1);
+scrub.max = years;
+let t = isLand ? 0 : Math.min(40, years);
 let playing = false, dirty = true;
 
 function setTime(x) {
-  t = Math.min(Math.max(x, 0), nF - 1);
+  t = Math.min(Math.max(x, 0), years);
   scrub.value = t;
-  const yr = yearAt(t);
-  ageEl.textContent = fmt(yr, 1);
-  scrubOut.textContent = `${fmt(yr, 0)} yr`;
+  ageEl.textContent = fmt(t, 1);
+  scrubOut.textContent = `${fmt(t, 0)} yr`;
   dirty = true;
 }
 const icon = document.getElementById("play-icon");
@@ -525,11 +742,10 @@ function setPlaying(p) {
   playing = p;
   icon.innerHTML = p ? '<path d="M3 2h4v12H3zM9 2h4v12H9z"/>' : '<path d="M4 2l10 6-10 6z"/>';
   playBtn.setAttribute("aria-label", p ? "Pause" : "Play");
-  if (p && t >= nF - 1) setTime(0);
+  if (p && t >= years) setTime(0);
 }
 playBtn.addEventListener("click", () => setPlaying(!playing));
 scrub.addEventListener("input", () => { setPlaying(false); setTime(+scrub.value); });
-const extraByKey = Object.fromEntries(extras.map(x => [x.key, x]));
 const seg = document.querySelector('.seg[role="radiogroup"]');
 for (const x of extras) {
   const label = document.createElement("label");
@@ -549,12 +765,18 @@ document.getElementById("shadows").addEventListener("change", e => {
 });
 renderer.domElement.addEventListener("keydown", e => {
   if (e.key === " ") { e.preventDefault(); setPlaying(!playing); }
-  if (e.key === "ArrowRight") { setPlaying(false); setTime(t + 1); }
-  if (e.key === "ArrowLeft") { setPlaying(false); setTime(t - 1); }
+  if (e.key === "ArrowRight") { setPlaying(false); setTime(t + frameDt); }
+  if (e.key === "ArrowLeft") { setPlaying(false); setTime(t - frameDt); }
+});
+controls.addEventListener("change", () => {
+  if (updateBands()) dirty = true;
+  if (isLand) aimSun();
 });
 
-// Sky and fog follow the page theme.
-const fog = new THREE.Fog(0xf4f8f3, side * 2, side * 6);
+// Sky and fog follow the page theme. A landscape is always seen through fog.
+const fog = isLand ? new THREE.Fog(0xf4f8f3, extent * 1.2, extent * 4)
+  : new THREE.Fog(0xf4f8f3, side * 2, side * 6);
+if (isLand) scene.fog = fog;
 function applyTheme() {
   const css = getComputedStyle(document.documentElement);
   fog.color.set(css.getPropertyValue("--sky-low").trim() || "#f4f8f3");
@@ -572,6 +794,7 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 resize();
 frameCamera(camera.aspect);
+updateBands();
 
 let last = performance.now();
 function loop(now) {
@@ -579,8 +802,8 @@ function loop(now) {
   last = now;
   if (playing) {
     const yrPerSec = +document.getElementById("speed").value;
-    const next = t + dt * yrPerSec / frameDt;
-    if (next >= nF - 1) { setTime(nF - 1); setPlaying(false); } else setTime(next);
+    const next = t + dt * yrPerSec;
+    if (next >= years) { setTime(years); setPlaying(false); } else setTime(next);
   }
   if (dirty) { drawPanel(update(t)); dirty = false; }
   controls.update();
