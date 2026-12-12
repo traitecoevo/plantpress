@@ -1,8 +1,12 @@
-#' Realise a landscape of patches at different ages since disturbance
+#' Realise a landscape of patches
 #'
-#' A mosaic of independent patches from one run, each at its own age since it
-#' was last disturbed: the stationary landscape that plant's patch-age
-#' weighting stands for. Each patch starts at an age drawn from the patch-age
+#' Two kinds of landscape are drawn. From one run, a *mosaic* of independent
+#' patches, each at its own age since it was last disturbed: the stationary
+#' landscape that plant's patch-age weighting stands for. From a
+#' `plant_landscape_run` (`plant::run(plant::landscape(...))`), its *linked*
+#' patches, each drawn from its own run, all at the landscape's one age.
+#'
+#' **A mosaic.** Each patch starts at an age drawn from the patch-age
 #' density the run recorded, all patches then age together, and a patch is
 #' reset to age 0 when it is disturbed, its next disturbance drawn from the
 #' survival conditional on its age. Started from the stationary density, the
@@ -25,29 +29,72 @@
 #' perhaps mirrored, so no two patches look alike. Like the trees' positions,
 #' these are a seeded visual device: patches in plant are not in space.
 #'
+#' **A linked landscape.** Each patch of a `plant_landscape_run` is realised
+#' as a stand of its own (the `i`th with seed `seed + i`), and every patch
+#' shows the landscape's one age since its patches started together, so there
+#' are no disturbances to draw. A patch is a square whose area is in proportion
+#' to its share of the landscape's `area`, the largest `side` across, so the
+#' trees drawn sample each patch's density over that much ground, and totals
+#' over the ground drawn weight the patches by area, as plant's landscape
+#' fitness does. The patches lie in the cells of `layout`, each cell `side`
+#' wide; the flows between them are not drawn. A species is the same in two
+#' patches when its strategy is identical there, and is coloured and labelled
+#' alike wherever it grows. Since each patch carries a stand of its own, the
+#' viewer's page grows by one stand's size per patch: about 10 MB for each
+#' patch of a 100-year run at the default `min_size`. A stochastic landscape,
+#' or one whose patches are of different models, is refused.
+#'
 #' @inheritParams realise_stand
+#' @param x A run, as [realise_stand()] takes, for a mosaic; or a
+#'   `plant_landscape_run` recorded with `record = "steps"`, whose patches
+#'   each carry density in birth date, for a linked landscape.
 #' @param patches The mosaic's rows and columns of patches: one number for a
-#'   square.
-#' @param side Side of each square patch (m).
-#' @param years How long the landscape is followed, in years. By default, the
-#'   run's length.
+#'   square. Not for a linked landscape, which is laid out by `layout`.
+#' @param side Side of each square patch (m); for a linked landscape, of the
+#'   largest patch and of each cell of the layout.
+#' @param years How long the mosaic is followed, in years. By default, the
+#'   run's length; a linked landscape is followed for its run's length.
 #' @param n_stands How many stands to realise, each from its own seed
 #'   (`seed + i` for the `i`th), shared out among the patches in turn. More
 #'   stands make patches independent samples of the run, at the cost of a
 #'   realisation each and as much again in the viewer's page.
+#'   Not for a linked landscape, which realises one stand per patch.
 #' @param seed Random seed for the patches' ages, disturbances and
-#'   arrangements. The caller's random state is left untouched.
-#' @return A `plantpress_landscape`: `meta`, `stands` (a list of
-#'   `plantpress_stand`s), `patches` (one row per patch: its `stand`, `row` and
-#'   `col` in the mosaic, the arrangement of its trees `shift_x`, `shift_y`,
-#'   `turn` and `mirror`, and its `age` at the start), `disturbances` (one row
-#'   per disturbance: the `patch`, the landscape's `time` and the `age` the
-#'   patch had reached) and `ages` (the run's patch-age density, by `age`).
-#'   Draw it with [write_viewer()].
+#'   arrangements, and for the stands (the `i`th from `seed + i`). The
+#'   caller's random state is left untouched.
+#' @param layout For a linked landscape, where its patches lie: a character
+#'   matrix of the patches' names, as [plant::lattice_flows()] takes, with `NA`
+#'   for an empty cell, naming every patch once. By default, one row in the
+#'   landscape's order.
+#' @return A `plantpress_landscape`: `meta` (`linked` says which kind),
+#'   `stands` (a list of `plantpress_stand`s), `species` (the landscape's
+#'   species: `id`, `label` and, with crowns, `eta_c`), `crowns` (their crowns,
+#'   or `NULL`), `stand_species` (for each stand, the landscape's `id` of each
+#'   of its species), `patches` (one row per patch: its `name`, its `area` as
+#'   a share of the landscape's, its `stand`, `row` and `col`, the arrangement
+#'   of its trees `shift_x`, `shift_y`, `turn` and `mirror`, and its `age` at
+#'   the start), `disturbances` (one row per disturbance: the `patch`, the
+#'   landscape's `time` and the `age` the patch had reached) and `ages` (for a
+#'   mosaic, the run's patch-age density by `age`; `NULL` for a linked
+#'   landscape). Draw it with [write_viewer()].
 #' @export
 realise_landscape <- function(x, patches = 5, side = 20, years = NULL,
                               frames_per_year = 2, min_size = NULL, lad = 1,
-                              n_stands = 1, seed = 1) {
+                              n_stands = 1, seed = 1, layout = NULL) {
+  if (inherits(x, "plant_landscape_run")) {
+    given <- c(patches = !missing(patches), years = !is.null(years),
+               n_stands = !missing(n_stands))
+    if (any(given)) {
+      stop("A linked landscape draws each of its patches once, at the ",
+           "landscape's one age, laid out by `layout`; it takes no `",
+           names(which(given))[1], "`", call. = FALSE)
+    }
+    return(realise_linked(x, layout, side, frames_per_year, min_size, lad, seed))
+  }
+  if (!is.null(layout)) {
+    stop("`layout` lays out the patches of a plant_landscape_run; a mosaic of ",
+         "one run is laid out by `patches`", call. = FALSE)
+  }
   results <- tidied_run(x)
   ages <- patch_age_density(results)
   if (!is.numeric(patches) || !length(patches) %in% 1:2 || anyNA(patches) ||
@@ -70,7 +117,8 @@ realise_landscape <- function(x, patches = 5, side = 20, years = NULL,
   })
   with_seed(seed, {
     i <- seq_len(n) - 1L
-    tab <- data.frame(patch = i + 1L, stand = i %% n_stands + 1L,
+    tab <- data.frame(patch = i + 1L, name = as.character(i + 1L),
+                      area = 1 / n, stand = i %% n_stands + 1L,
                       row = i %/% dims[2] + 1L, col = i %% dims[2] + 1L,
                       shift_x = stats::runif(n, 0, side),
                       shift_y = stats::runif(n, 0, side),
@@ -79,24 +127,154 @@ realise_landscape <- function(x, patches = 5, side = 20, years = NULL,
                       age = starting_ages(ages, n))
     disturbances <- draw_disturbances(ages, tab$age, years)
   })
-  meta <- stands[[1]]$meta
-  meta$seed <- seed
-  meta[c("rows", "cols", "years", "n_stands")] <- list(dims[1], dims[2], years,
-                                                       n_stands)
-  structure(list(meta = meta, stands = stands, patches = tab,
-                 disturbances = disturbances,
-                 ages = ages[c("age", "density")]),
+  new_landscape(stands, stands[[1]]$species, stands[[1]]$crowns,
+                lapply(stands, function(s) s$species$id), tab, disturbances,
+                ages[c("age", "density")],
+                list(seed = seed, side = side, rows = dims[1], cols = dims[2],
+                     years = years, n_stands = n_stands, linked = FALSE))
+}
+
+## A landscape from its parts; `meta` adds to and overrides the first stand's.
+new_landscape <- function(stands, species, crowns, stand_species, patches,
+                          disturbances, ages, meta) {
+  m <- stands[[1]]$meta
+  m[names(meta)] <- meta
+  structure(list(meta = m, stands = stands, species = species, crowns = crowns,
+                 stand_species = stand_species, patches = patches,
+                 disturbances = disturbances, ages = ages),
             class = "plantpress_landscape")
+}
+
+## A plant_landscape_run, one stand per patch: each patch a square in
+## proportion to its area, all at the landscape's one age, laid out by `layout`.
+realise_linked <- function(x, layout, side, frames_per_year, min_size, lad,
+                           seed) {
+  if (identical(x$method, "stochastic")) {
+    stop("A stochastic landscape's patches are individuals already, not ",
+         "densities to sample trees from: run the landscape deterministically",
+         call. = FALSE)
+  }
+  runs <- lapply(plant::tidy(x), tidied_run)
+  names <- names(runs)
+  models <- vapply(runs, function(r) run_size(r)$model, "")
+  if (length(unique(models)) > 1) {
+    stop("A landscape's patches are drawn alike only when they are of one ",
+         "model; these are ", paste(unique(models), collapse = ", "),
+         call. = FALSE)
+  }
+  layout <- landscape_layout(layout, names)
+  area <- patch_areas(x$landscape$area, names)
+  sides <- side * sqrt(area / max(area))
+  stands <- lapply(seq_along(runs), function(i) {
+    realise_stand(runs[[i]], side = sides[[i]], frames_per_year = frames_per_year,
+                  min_size = min_size, lad = lad, seed = seed + i)
+  })
+  sp <- landscape_species(runs, stands, models[[1]])
+  cell <- match(names, layout) - 1L
+  n <- length(names)
+  tab <- data.frame(patch = seq_len(n), name = names,
+                    area = area / sum(area), stand = seq_len(n),
+                    row = cell %% nrow(layout) + 1L,
+                    col = cell %/% nrow(layout) + 1L,
+                    shift_x = 0, shift_y = 0, turn = 0L, mirror = FALSE, age = 0)
+  none <- data.frame(patch = integer(0), time = numeric(0), age = numeric(0))
+  new_landscape(stands, sp$species, sp$crowns, sp$stand_species, tab, none,
+                NULL, list(seed = seed, side = side, rows = nrow(layout),
+                           cols = ncol(layout),
+                           years = max(stands[[1]]$times),
+                           n_stands = n, linked = TRUE))
+}
+
+## The patches' areas in their order. plant's landscape() names them, but a
+## landscape edited before its run may hold none (equal patches) or unnamed
+## ones (in the patches' order), as plant's run() reads them.
+patch_areas <- function(area, names) {
+  if (is.null(area)) area <- rep(1, length(names))
+  if (is.null(names(area))) names(area) <- names
+  unname(area[names])
+}
+
+## Where a linked landscape's patches lie: a matrix of their names with NA for
+## an empty cell, every patch once; by default one row in their order.
+landscape_layout <- function(layout, names) {
+  if (is.null(layout)) return(matrix(names, nrow = 1))
+  if (!is.matrix(layout) || !(is.character(layout) || all(is.na(layout))) ||
+      any(layout[!is.na(layout)] == "")) {
+    stop("`layout` is a character matrix of the patches' names, laid out as ",
+         "they lie, with NA for an empty cell", call. = FALSE)
+  }
+  given <- layout[!is.na(layout)]
+  problems <- c(
+    unknown = paste(setdiff(given, names), collapse = ", "),
+    repeated = paste(unique(given[duplicated(given)]), collapse = ", "),
+    missing = paste(setdiff(names, given), collapse = ", "))
+  problems <- problems[problems != ""]
+  if (length(problems) > 0) {
+    stop("`layout` names every patch of the landscape once (",
+         paste(names, collapse = ", "), "); ",
+         paste(names(problems), problems, sep = ": ", collapse = "; "),
+         call. = FALSE)
+  }
+  layout
+}
+
+## The landscape's species: the union of its patches' strategies, the same
+## species wherever a strategy is identical and drawn with the same crown,
+## labelled by what varies across them all, each with the crown and eta_c of
+## the first stand holding it. A crown also follows the run's control (its
+## shading model), so identical parameters under two shading models are two
+## species; the crown's outline and eta_c are compared, not anything a stand
+## draws at random.
+landscape_species <- function(runs, stands, model) {
+  pars <- unlist(lapply(runs, function(r) lapply(r$p$strategies, `[[`, "pars")),
+                 recursive = FALSE, use.names = FALSE)
+  owner <- rep(seq_along(runs), vapply(runs, function(r) length(r$p$strategies), 0L))
+  local <- sequence(vapply(runs, function(r) length(r$p$strategies), 0L))
+  drawn <- lapply(seq_along(pars), function(i) {
+    crown <- stands[[owner[i]]]$crowns[[local[i]]]
+    list(pars[[i]], crown$profile, crown$eta_c)
+  })
+  seen <- list()
+  key <- integer(length(pars))
+  for (i in seq_along(pars)) {
+    k <- Position(function(u) identical(u, drawn[[i]]), seen)
+    if (is.na(k)) {
+      seen[[length(seen) + 1L]] <- drawn[[i]]
+      k <- length(seen)
+    }
+    key[i] <- k
+  }
+  first <- match(seq_along(seen), key)
+  species <- data.frame(id = seq_along(seen),
+                        label = strategy_labels(pars[first], model))
+  crowns <- NULL
+  if (!is.null(stands[[1]]$crowns)) {
+    crowns <- lapply(first, function(i) stands[[owner[i]]]$crowns[[local[i]]])
+    species$eta_c <- vapply(first, function(i) {
+      stands[[owner[i]]]$species$eta_c[local[i]]
+    }, 0)
+  }
+  list(species = species, crowns = crowns,
+       stand_species = unname(split(key, factor(owner, seq_along(runs)))))
 }
 
 #' @export
 print.plantpress_landscape <- function(x, ...) {
   m <- x$meta
-  cat(sprintf("<plantpress_landscape> %s, %d x %d patches of %g m, %g years\n",
-              m$model, m$rows, m$cols, m$side, m$years))
-  cat(sprintf("  ages at the start %.1f to %.1f years (mean %.1f); %d disturbances\n",
-              min(x$patches$age), max(x$patches$age), mean(x$patches$age),
-              nrow(x$disturbances)))
+  if (isTRUE(m$linked)) {
+    cat(sprintf("<plantpress_landscape> %s, %d linked patches in a %d x %d layout, %g years\n",
+                m$model, nrow(x$patches), m$rows, m$cols, m$years))
+    cat(sprintf("  %s; %d species\n",
+                paste(sprintf("%s (%.0f%% of the area)", x$patches$name,
+                              100 * x$patches$area), collapse = ", "),
+                nrow(x$species)))
+  } else {
+    cat(sprintf("<plantpress_landscape> %s, %d x %d patches of %g m, %g years\n",
+                m$model, m$rows, m$cols, m$side, m$years))
+    cat(sprintf("  ages at the start %.1f to %.1f years (mean %.1f); %d disturbances\n",
+                min(x$patches$age), max(x$patches$age), mean(x$patches$age),
+                nrow(x$disturbances)))
+  }
   cat(sprintf("  %d stand(s), up to %d trees at once in one\n", m$n_stands,
               max(vapply(x$stands, function(s) {
                 max(c(0L, tabulate(s$rows$frame)))
@@ -195,12 +373,12 @@ patch_ages <- function(landscape, time) {
 }
 
 ## Where patch `i` draws its stand's trees, relative to the patch's centre:
-## shifted on the torus, mirrored, then turned by quarter turns. The viewer
-## draws by the same rule.
+## shifted on the torus of its stand's side, mirrored, then turned by quarter
+## turns. The viewer draws by the same rule.
 patch_positions <- function(landscape, i) {
   p <- landscape$patches[i, ]
   stand <- landscape$stands[[p$stand]]
-  side <- landscape$meta$side
+  side <- stand$meta$side
   u <- (stand$trees$x + p$shift_x) %% side - side / 2
   v <- (stand$trees$y + p$shift_y) %% side - side / 2
   if (p$mirror) u <- -u
@@ -212,19 +390,25 @@ patch_positions <- function(landscape, i) {
   data.frame(x = u, y = v)
 }
 
-## The landscape's renderer bundle: each stand's bundle, the patches and the
-## disturbances (patches 0-based), and the run's patch-age density.
+## The landscape's renderer bundle: each stand's bundle, the landscape's
+## species and, per stand, the landscape's index of each of its species, the
+## patches and the disturbances (indices 0-based), and for a mosaic the run's
+## patch-age density.
 landscape_bundle <- function(landscape, colour_by = character(0)) {
   tab <- landscape$patches
   d <- landscape$disturbances
-  list(kind = "landscape",
+  out <- list(kind = "landscape",
        meta = landscape$meta,
        stands = lapply(landscape$stands, stand_bundle, colour_by = colour_by),
-       patches = lapply(list(stand = tab$stand - 1L, row = tab$row - 1L,
+       species = species_bundle(landscape$species, landscape$crowns),
+       stand_species = lapply(landscape$stand_species, function(k) I(k - 1L)),
+       patches = lapply(list(name = tab$name, area = tab$area,
+                             stand = tab$stand - 1L, row = tab$row - 1L,
                              col = tab$col - 1L, shift_x = tab$shift_x,
                              shift_y = tab$shift_y, turn = tab$turn,
                              mirror = tab$mirror, age = tab$age), I),
        disturbances = lapply(list(patch = d$patch - 1L, time = d$time,
-                                  age = d$age), I),
-       ages = lapply(landscape$ages, I))
+                                  age = d$age), I))
+  if (!is.null(landscape$ages)) out$ages <- lapply(landscape$ages, I)
+  out
 }

@@ -20,7 +20,10 @@ demo: install
 landscape: install
 	${RSCRIPT} inst/examples/make_landscape.R
 
+linked: install
+	${RSCRIPT} inst/examples/make_linked.R
+
 film: install
 	${RSCRIPT} inst/examples/make_film.R
 
-.PHONY: all document install test check demo landscape film
+.PHONY: all document install test check demo landscape linked film

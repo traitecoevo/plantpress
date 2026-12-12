@@ -41,3 +41,22 @@ k93_run <- cached(function() {
 four_species_run <- cached(function() {
   birth_date_run("FF16", plant::trait_matrix(c(0.06, 0.1, 0.15, 0.2), "lma"), 3)
 })
+## A linked landscape of one model: a patch per element of `lma` (a list of
+## each patch's species), named as the list is, of the given areas.
+linked_landscape_run <- function(model, lma, lifetime, area = NULL,
+                                 trait = "lma") {
+  scenarios <- lapply(lma, function(x) {
+    p <- plant::default_parameters(model, quiet = TRUE)
+    p$max_patch_lifetime <- lifetime
+    p <- plant::add_strategies(p, plant::trait_matrix(x, trait),
+                               birth_rate = rep(20, length(x)))
+    plant::scenario(p, control = plant::control(node_density_coordinate = "birth_date"))
+  })
+  plant::run(plant::landscape(scenarios, area = area), record = "steps")
+}
+## Three FF16 patches holding different species, the ridge three times the
+## area of each of the others.
+linked_run <- cached(function() {
+  linked_landscape_run("FF16", list(ridge = c(0.0825, 0.2), gully = 0.2, flat = 0.1),
+                       10, area = c(3, 1, 1))
+})

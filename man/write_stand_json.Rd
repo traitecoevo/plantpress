@@ -29,6 +29,7 @@ times, the light profile, each species' crown outline, each tree's position
 and visible frames, and its drawn sizes at every frame as 16-bit integers
 spanning each variable's range (see \code{\link[=write_viewer]{write_viewer()}} for the size it
 reaches). \code{\link[=stand_long]{stand_long()}} gives the same rows at full precision. A
-landscape's bundle holds each of its stands' bundles, with the patches, the
-disturbances and the run's patch-age density.
+landscape's bundle holds each of its stands' bundles, with the landscape's
+species and each stand's mapping into them, the patches, the disturbances
+and, for a mosaic, the run's patch-age density.
 }
