@@ -19,7 +19,7 @@ Imports:
     ggplot2,
     jsonlite,
     patchwork,
-    plant,
+    plant (>= 3.0.0),
     stats
 Suggests:
     knitr,
@@ -27,8 +27,9 @@ Suggests:
     rmarkdown,
     testthat (>= 3.0.0),
     withr
+VignetteBuilder: knitr
 Remotes:
-    traitecoevo/plant@efc4b49ad460806ac869f6093121ce7e25f88f1b
+    traitecoevo/plant@v3.0.0
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 8.0.0

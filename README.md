@@ -2,6 +2,8 @@
 
 Figures of forests simulated with [`plant`](https://github.com/traitecoevo/plant): a stand growing through time, drawn as individual trees in an interactive page in the browser, and 2D figures of a run.
 
+The vignette, `vignette("plantpress")`, works one example through from a plant run to its figures and its interactive page.
+
 `plant` simulates a stand as a density of plants, not as individual trees. `plantpress` draws explicit trees from it with `plant::sample_size_distribution()`, which follows the same trees from frame to frame, so a stand can be animated: each tree grows with its cohort, the number of trees follows the model's density, and dead trees never come back. Every size comes from the strategy's own allometry (`plant::expand_state()`), and crowns are shaped by the model's vertical leaf distribution. Positions are illustrative, because `plant` is spatially implicit.
 
 ## Example
@@ -80,10 +82,10 @@ See [PLAN.md](PLAN.md) for what comes next: landscapes in Blender, and stochasti
 ## Install
 
 ```r
-remotes::install_github("traitecoevo/plantpress")
+remotes::install_github("traitecoevo/plantpress@v0.1.0")
 ```
 
-This also installs the `plant` commit that `DESCRIPTION` pins, replacing any other `plant` in that library.
+This also installs plant 3.0.0, the release that `DESCRIPTION` pins, replacing any other `plant` in that library.
 
 The package was rebuilt in 2026. The 2016 `trees3D` code (`rgl` crowns, adapted from Remko Duursma's Maeswrap) remains in the git history.
 

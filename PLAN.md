@@ -66,7 +66,7 @@ The crowns read as solid shapes, so Daniel compared four ways of drawing them (a
 5. **Branches are not drawn.** In the mock-up they showed only close up. A Blender-only option can follow if films need it.
 6. **The solid crowns stay as an option** (Daniel, 2026-12-12). The viewer switches between foliage (the default) and solid crowns while it runs, `write_viewer(crowns =)` sets which it opens with, and `render_film(crowns =)` (the script's `--crowns`) chooses for a film. Solid is the drawing from before foliage, unchanged: the outline in every band, one colour per tree, shaded in species colour by the light at the crown's centre.
 
-## Each model today, through plant's functions (develop@efc4b49a)
+## Each model today, through plant's functions (plant 3.0.0)
 
 | | FF16 | TF24 family | K93 |
 |---|---|---|---|
@@ -83,7 +83,7 @@ The crowns read as solid shapes, so Daniel compared four ways of drawing them (a
 
 Each of these is kept through the overhaul. The three amended for three models say so.
 
-- **plant is pinned to a commit.** `DESCRIPTION`'s `Remotes` names a `develop` sha, and `.plant-interface-version` records it with the breaking changes absorbed so far. Move both together, after checking the suite against the new commit; never track `develop` unpinned.
+- **plant is pinned to a release or a commit.** `DESCRIPTION`'s `Remotes` names a plant release tag (`v3.0.0`), or a `develop` sha between releases, and `.plant-interface-version` records it with the breaking changes absorbed so far. Move both together, after checking the suite against the new ref; never track `develop` unpinned.
 - **Sampling is plant's.** `realise_stand()` draws trees with `plant::sample_size_distribution()` (traitecoevo/plant#722, fixed in #724), which needs a run carried in birth date. Trees persist through frames and never revive, and at every frame their number is Poisson about the model's density. The package does no sampling of its own. A test checks counts above `min_size` against `plant::integrate_over_size_distribution(lower = min_size)`.
 - **Geometry is the model, not an artist's guess.** Leaf area, stem diameter and every other size come from the strategy's own allometry through `plant::expand_state()`, and every column is kept. Crown cross-section area at height `z` is proportional to the model's leaf density `q(z, H)`. The only free visual parameter is leaf area per crown volume (`lad`). Amended (2026-12-12, foliage): within that envelope the crown is drawn as foliage clusters whose heights follow `q`; how the clusters are arranged is a fixed visual device, like positions, not a parameter. Amended (2026-11-16): `q` comes from plant's crown export, not a copy here, and a model without a height or a crown (K93) is not given one.
 - **Drawn sizes never shrink.** Height, crown scale and stem diameter take their running maximum per tree, because interpolation across a changing set of nodes can lower a followed height by under a millimetre. Every other column is plant's value.
