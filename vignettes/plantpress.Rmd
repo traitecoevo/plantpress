@@ -1,0 +1,117 @@
+---
+title: "From a plant run to its figures"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{From a plant run to its figures}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.5,
+                      dpi = 96)
+```
+
+This vignette follows one small forest from a `plant` simulation to the figures `plantpress` draws of it. `plant` describes a stand as a density of plants over size, so its output is a set of cohorts rather than a list of trees. `plantpress` draws figures straight from that density, and it can also turn the density into individual trees that persist from year to year, which is what a picture of a stand, or the interactive 3D page, needs.
+
+```{r packages, message = FALSE}
+library(plant)
+library(plantpress)
+```
+
+## A stand of two species
+
+The stand holds two FF16 species that differ in one trait, leaf mass per area (`lma`). Cheap leaves let the first grow fast in full light, so it is the pioneer, whereas the second builds costlier, longer-lived leaves that pay off in shade, so it is the successor. Both arrive as seed at the same rate from the moment the patch is opened by a disturbance, and the run follows the patch for 50 years.
+
+`plantpress` draws individual trees only from a run whose density is recorded over each cohort's birth date, so the run asks `control()` for that coordinate, and it records every step, which the figures read. `tidy()` turns the run into the tables the figures and `realise_stand()` take; they also take the run itself.
+
+```{r run}
+p <- default_parameters("FF16", quiet = TRUE)
+p$max_patch_lifetime <- 50
+p <- add_strategies(p, trait_matrix(c(0.0825, 0.2), "lma"), birth_rate = c(20, 20))
+results <- tidy(run(p, control = control(node_density_coordinate = "birth_date"),
+                    record = "steps"))
+```
+
+## The size distribution
+
+The first figure is the size distribution through time. Each line is one cohort, the plants born together, followed as it grows in height, and it is drawn darker where the cohort is dense, so a line fades as its plants die. Species are numbered in the order they were added, so species 1 is the pioneer and species 2 the successor. The figure shows which species reaches the canopy first and whether the cohorts born later, under the canopy, grow at all.
+
+```{r size-distribution}
+plot_size_distribution(results)
+```
+
+## Stand totals and the light under the canopy
+
+Totals per unit of ground show the same succession as the stand ecologist measures it: the number of plants, leaf area index and basal area for each species, and the biomass in each tissue. They are integrals over the size distribution, computed by `plant`, so they are the model's own totals rather than counts of sampled trees.
+
+```{r stand-totals, fig.height = 6}
+plot_stand_totals(results)
+```
+
+```{r ground-light, include = FALSE}
+light <- results$env$light_availability
+ground_light <- sapply(c(`5` = 5, `50` = 50), function(age) {
+  at <- light[light$time == light$time[which.min(abs(light$time - age))], ]
+  at$light_availability[which.min(at$height)]
+})
+```
+
+The light profile explains the succession: it is the fraction of full sun reaching each height, at a few ages of the patch. Within five years of the disturbance the light reaching the ground has fallen to `r round(100 * ground_light[["5"]])`% of full sun, and it stays near that level as the canopy rises, at `r round(100 * ground_light[["50"]])`% after 50 years. The pioneer's seedlings keep arriving but barely grow in that shade, whereas the successor's grow slowly up into the canopy, as the size distribution shows.
+
+```{r light-profile}
+plot_light_profile(results, ages = c(5, 10, 20, 50))
+```
+
+`plot_by_size()` draws growth, mortality and fecundity against size at chosen ages, and `stand_figures(results)` returns every figure that applies to a run in one list.
+
+## Individual trees
+
+`realise_stand()` turns the density into explicit trees. It samples trees from plant's size distribution with `plant::sample_size_distribution()`, which follows the same trees from frame to frame: each grows with its cohort and, once it dies, never returns, and at each frame the number of trees matches the model's density on average. Every size comes from the species' own allometry, and crowns take the model's vertical distribution of leaf area. Positions are the one thing the model does not give, because `plant` is spatially implicit, so they are drawn at random, spacing the larger crowns apart.
+
+The patch drawn here is 10 m on a side, with two frames a year. Trees appear once they pass 1.5 m in height, because seedlings far outnumber trees and are too small to see.
+
+```{r realise}
+stand <- realise_stand(results, side = 10)
+stand
+```
+
+`stand_long()` gives one row per living tree per frame, with its position, height, crown radius, stem diameter, the light reaching its crown, and every other state variable plant reports.
+
+```{r stand-long}
+trees <- stand_long(stand)
+trees$species <- factor(stand$species$label[trees$species], levels = stand$species$label)
+```
+
+```{r numbers, include = FALSE}
+pioneer <- levels(trees$species)[1]
+at_10 <- table(trees$species[trees$time == 10])
+final <- trees[trees$time == max(trees$time), ]
+last_pioneer <- max(trees$time[trees$species == pioneer])
+```
+
+The counts tell the story of the succession. Ten years after the disturbance the patch holds `r at_10[[1]]` pioneers taller than 1.5 m and only `r at_10[[2]]` successors, but the pioneers thin as the canopy closes, and the last of them in this patch is seen at year `r last_pioneer`. By year `r max(trees$time)` the patch holds `r nrow(final)` successors, the tallest of them `r round(max(final$height), 1)` m. Because trees are sampled, a patch this small can lose a species that persists at low density in the model, which is why the totals above, not the counts of one patch, are the model's own numbers.
+
+## A stand profile
+
+A profile diagram, a strip of forest seen from the side, shows the stand as a forester would draw it, and the table above is all it needs. The figure takes the trees standing in a strip 2 m deep across the patch at three ages and draws each as a stem from the ground to its height, so the canopy's layers, and which species fills each, can be read off at a glance.
+
+```{r stand-profile, fig.height = 6}
+library(ggplot2)
+strip <- trees[trees$y < 2 & trees$time %in% c(10, 25, 50), ]
+ggplot(strip, aes(x = x, xend = x, y = 0, yend = height, colour = species)) +
+  geom_segment(linewidth = 0.4) +
+  facet_wrap(vars(paste("Year", time)), ncol = 1) +
+  labs(x = "Position across the patch (m)", y = "Height (m)", colour = "Species") +
+  theme_classic()
+```
+
+## The interactive stand
+
+`write_viewer()` writes the whole realised stand as one interactive page in the browser: the trees in 3D, growing through time with a timeline to scrub, live stem density and basal area per hectare, and the light profile through the canopy. Each crown is drawn as clusters of foliage inside the model's crown outline, shaded by the light at their height, and trees can be coloured by species, light, height, growth or leaf area. The page is self-contained and opens from disk, loading three.js from the web, so it is not written here.
+
+```{r viewer, eval = FALSE}
+write_viewer(stand, "stand.html", title = "Pioneer to successor")
+```
+
+`stand_report(results, "stand-report.html", viewer = TRUE)` gathers the run's inputs, every figure above and the viewer into one page, and `render_film()` renders the stand as a film in Blender. The README describes both, along with landscapes of many patches drawn with `realise_landscape()`.
