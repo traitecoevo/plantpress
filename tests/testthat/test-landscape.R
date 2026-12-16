@@ -180,7 +180,7 @@ test_that("a landscape's bundle holds its stands' bundles and its patches", {
   skip_if_not_installed("plant")
   land <- realise_landscape(ff16_run(), patches = c(2, 2), side = 10,
                             min_size = 2, n_stands = 2)
-  page <- viewer_page(land)
+  page <- written_viewer_page(land)
   expect_match(page$html, "<title>Landscape through time</title>", fixed = TRUE)
   data <- page$data
   expect_identical(data$kind, "landscape")

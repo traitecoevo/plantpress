@@ -1,6 +1,6 @@
 ## The page write_viewer() writes for a stand or landscape, and the data it
 ## embeds.
-viewer_page <- function(x, simplify = FALSE, ...) {
+written_viewer_page <- function(x, simplify = FALSE, ...) {
   file <- withr::local_tempfile(fileext = ".html")
   write_viewer(x, file, ...)
   html <- paste(readLines(file), collapse = "\n")
@@ -9,7 +9,7 @@ viewer_page <- function(x, simplify = FALSE, ...) {
        data = jsonlite::fromJSON(sub("</script>$", "", sub('^id="stand-data">', "", json)),
                                  simplifyVector = simplify))
 }
-page_data <- function(x) viewer_page(x)$data
+page_data <- function(x) written_viewer_page(x)$data
 
 ## Short runs carried in birth date, one per model, shared by the tests.
 birth_date_run <- function(model, traits, lifetime, birth_rate = 20, ...) {

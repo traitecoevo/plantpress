@@ -1,7 +1,7 @@
 test_that("write_viewer embeds the stand in one page", {
   skip_if_not_installed("plant")
   stand <- realise_stand(ff16_run(), side = 10, min_size = 2)
-  page <- viewer_page(stand, simplify = TRUE, title = "Test stand")
+  page <- written_viewer_page(stand, simplify = TRUE, title = "Test stand")
   html <- page$html
   data <- page$data
   expect_false(grepl("__STAND_", html, fixed = TRUE))

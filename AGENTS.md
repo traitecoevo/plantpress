@@ -23,7 +23,8 @@
 ## Build & test
 
 - `make install` (runs roxygen first), `make test`, `make check`, `make demo`.
-- plantpress is built against the plant commit pinned in `DESCRIPTION`'s `Remotes`, which `.plant-interface-version` also records with the breaking changes absorbed so far. Build that commit, because the site-library copy can lag.
+- plantpress is built against the plant ref pinned in `DESCRIPTION`'s `Remotes` (a release tag, `v3.0.0`), which `.plant-interface-version` also records with the breaking changes absorbed so far. Build that ref, because the site-library copy can lag.
+- `vignettes/plantpress.Rmd` is the worked example, run on CI by `R CMD check`; keep its run small (it is a short, sparse FF16 stand), because the README's 100-year demo peaks at several GB.
 - Runs must carry density in birth date: `plant::control(node_density_coordinate = "birth_date")`.
 - The Blender tests (`test-film.R`) skip where Blender is not installed, as on CI; run them locally before changing the bundle or the script. On macOS, `brew install --cask blender`. Look at a render by writing a still (`render_film(stand, "x.png", still = 50)`) and reading the PNG.
 - To look at the viewer, write a page and screenshot it with headless Chrome: `--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot`. Headless Chrome will not go narrower than about 500 px, so a narrower screenshot is cropped rather than reflowed.
