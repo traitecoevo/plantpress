@@ -43,7 +43,7 @@ plot_size_distribution(results)
 
 ## Stand totals and the light under the canopy
 
-Totals per unit of ground show the same succession as the stand ecologist measures it: the number of plants, leaf area index and basal area for each species, and the biomass in each tissue. They are integrals over the size distribution, computed by `plant`, so they are the model's own totals rather than counts of sampled trees.
+Totals per unit of ground show the same succession as a stand ecologist would measure it: the number of plants, leaf area index and basal area for each species, and the biomass in each tissue. They are integrals over the size distribution, computed by `plant`, so they are the model's own totals rather than counts of sampled trees. Density, which counts every seedling, rises and falls in waves, whereas leaf area and basal area, which the larger plants hold, change smoothly: the pioneer's peak early and fade towards zero by year 50 as the successor's rise.
 
 ```{r stand-totals, fig.height = 6}
 plot_stand_totals(results)
@@ -90,11 +90,11 @@ final <- trees[trees$time == max(trees$time), ]
 last_pioneer <- max(trees$time[trees$species == pioneer])
 ```
 
-The counts tell the story of the succession. Ten years after the disturbance the patch holds `r at_10[[1]]` pioneers taller than 1.5 m and only `r at_10[[2]]` successors, but the pioneers thin as the canopy closes, and the last of them in this patch is seen at year `r last_pioneer`. By year `r max(trees$time)` the patch holds `r nrow(final)` successors, the tallest of them `r round(max(final$height), 1)` m. Because trees are sampled, a patch this small can lose a species that persists at low density in the model, which is why the totals above, not the counts of one patch, are the model's own numbers.
+The counts tell the story of the succession. Ten years after the disturbance the patch holds `r at_10[[1]]` pioneers taller than 1.5 m and only `r at_10[[2]]` successors, but the pioneers thin as the canopy closes, and the last of them in this patch is seen at year `r last_pioneer`. By year `r max(trees$time)` the patch holds `r nrow(final)` successors, the tallest of them `r round(max(final$height), 1)` m. Because trees are sampled, the counts in a patch this small are noisy wherever a species is rare, which is why the totals above, not the counts of one patch, are the model's own numbers.
 
 ## A stand profile
 
-A profile diagram, a strip of forest seen from the side, shows the stand as a forester would draw it, and the table above is all it needs. The figure takes the trees standing in a strip 2 m deep across the patch at three ages and draws each as a stem from the ground to its height, so the canopy's layers, and which species fills each, can be read off at a glance.
+A profile diagram, a strip of forest seen from the side, shows the stand as a forester would draw it, and the `trees` table is all it needs. The figure takes the trees standing in a strip 2 m deep across the patch at three ages and draws each as a stem from the ground to its height, so the canopy's layers, and which species fills each, can be read off at a glance.
 
 ```{r stand-profile, fig.height = 6}
 library(ggplot2)
@@ -108,7 +108,7 @@ ggplot(strip, aes(x = x, xend = x, y = 0, yend = height, colour = species)) +
 
 ## The interactive stand
 
-`write_viewer()` writes the whole realised stand as one interactive page in the browser: the trees in 3D, growing through time with a timeline to scrub, live stem density and basal area per hectare, and the light profile through the canopy. Each crown is drawn as clusters of foliage inside the model's crown outline, shaded by the light at their height, and trees can be coloured by species, light, height, growth or leaf area. The page is self-contained and opens from disk, loading three.js from the web, so it is not written here.
+`write_viewer()` writes the whole realised stand as one interactive page in the browser: the trees in 3D, growing through time with a timeline to scrub, live stem density and basal area per hectare, and the light profile through the canopy. Each crown is drawn as clusters of foliage inside the model's crown outline, shaded by the light at their height, and trees can be coloured by species, light, height, growth or leaf area. The page is one file that opens from disk with nothing to install, though it loads three.js from the web and so needs a connection, which is why it is not written here.
 
 ```{r viewer, eval = FALSE}
 write_viewer(stand, "stand.html", title = "Pioneer to successor")
